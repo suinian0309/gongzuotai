@@ -1,0 +1,76 @@
+.pa-root.ks{--bg:white;--panel:#f4f6fb;--fg:#151b2d;--muted:#657089;--line:#e6eaf3;--blue:#235af9;display:flex;flex-direction:column;height:100dvh;max-height:100%;width:100%;container:studio / inline-size;overflow:hidden;background:var(--bg);color:var(--fg);font:15px/1.55 'Segoe UI','Microsoft Yahei',sans-serif}
+.pa-root.ks.ks-dark{--bg:#101216;--panel:#1a1e25;--line:#303641;--fg:white;--muted:#a5aec0;color-scheme:dark}
+.pa-root.ks *{box-sizing:border-box}
+.pa-root.ks :is(button,input,textarea,select){font:inherit;color:inherit;background:none;border:0;min-height:44px;border-radius:12px;padding:10px 15px}
+.pa-root.ks button{display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;transition:background .15s}
+.pa-root.ks button:is(:hover,.sel){background:var(--panel);color:#537fff}
+.pa-root.ks :focus-visible{outline:3px solid #77a4ff}
+.pa-root.ks button:disabled{opacity:.56;cursor:default}
+.pa-root.ks :where(header,nav,.ks-tools,footer){display:flex;align-items:center;gap:12px}
+.pa-root.ks header{padding:10px 4%;border-bottom:1px solid var(--line);justify-content:space-between}
+.pa-root.ks header strong{display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:-.7px;white-space:nowrap}
+.pa-root.ks header i{font:bold 32px/1 Arial;color:#285efa;letter-spacing:-2px}
+.pa-root.ks footer{display:none}
+.pa-root.ks main{overflow:auto;flex:1;min-height:0}
+.pa-root.ks .ks-home{width:91%;max-width:1480px;margin:25px auto 50px}
+.pa-root.ks .ks-art{display:block;position:relative;overflow:hidden;container-type:size;height:100%;width:100%;border-radius:inherit}
+.pa-root.ks .ks-art img{position:absolute;top:50%;left:50%;width:max(204cqw,459cqh);height:max(136cqw,306cqh);max-width:none;max-height:none}
+.pa-root.ks .ks-hero{height:clamp(300px,41vh,510px);position:relative;border-radius:23px;overflow:hidden}
+.pa-root.ks .ks-hero>div{position:absolute;inset:0;background:linear-gradient(90deg,#081635d9,transparent 74%);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;color:white;padding:5%}
+.pa-root.ks .ks-hero small{letter-spacing:3px;color:white}
+.pa-root.ks h1{font-size:clamp(27px,3.5cqw,60px);color:white;margin:14px 0 24px;line-height:1.25}
+.pa-root.ks .ks-hero>div button{background:white;color:#182039;border-radius:30px;padding-inline:22px}
+.pa-root.ks aside{display:flex;position:absolute;right:4%;bottom:5%}
+.pa-root.ks aside button{padding:5px;background:transparent}
+.pa-root.ks aside button.sel{background:transparent}
+.pa-root.ks aside button:after{content:'';width:22px;height:4px;background:#ffffff70}
+.pa-root.ks aside .sel:after{background:white;width:36px}
+.pa-root.ks .ks-tools{margin:23px 0 35px}
+.pa-root.ks .ks-tools button{flex:1;background:var(--panel);font-weight:600;min-height:81px}
+.pa-root.ks .ks-tools svg{width:28px;height:28px;color:#4167ff}
+.pa-root.ks .ks-tools button:nth-child(2) svg{color:#9958d5}
+.pa-root.ks .ks-tools button:nth-child(3) svg{color:#e28241}
+.pa-root.ks .ks-tools button:nth-child(4) svg{color:#249d8c}
+.pa-root.ks .ks-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:24px 18px}
+.pa-root.ks .ks-grid button{display:block;text-align:left;padding:0;border-radius:16px}
+.pa-root.ks .ks-grid .ks-art{height:auto;aspect-ratio:1.65;margin-bottom:9px}
+.pa-root.ks .ks-work{display:grid;grid-template-columns:1fr 330px;min-height:100%;height:100%;gap:12px}
+.pa-root.ks .ks-stage{display:flex;flex-direction:column;gap:18px;padding:20px 3%;min-width:0}
+.pa-root.ks h3{margin:0}
+.pa-root.ks .ks-view{min-height:230px;flex:1;display:grid;place-items:center;container-type:size;border-radius:10px;background:#070809}
+.pa-root.ks .ks-view>:is(img,video,.ks-art){width:100%;height:100%;object-fit:contain;max-height:100cqh;max-width:100cqw}
+.pa-root.ks .ks-strip{display:flex;gap:5px}
+.pa-root.ks .ks-strip button{flex:1;height:76px;padding:2px;border-radius:6px}
+.pa-root.ks .ks-strip button:hover{outline:2px solid var(--blue)}
+.pa-root.ks .ks-form{padding:25px;background:var(--panel);display:flex;flex-direction:column;gap:20px;overflow:auto}
+.pa-root.ks :is(input,textarea,select){display:block;width:100%;background:var(--bg);margin-top:8px;border:1px solid var(--line);color:var(--fg)}
+.pa-root.ks textarea{height:145px;resize:vertical}
+.pa-root.ks :is(small,label,p){color:var(--muted);overflow-wrap:anywhere}
+.pa-root.ks button.ks-action{background:var(--blue);color:white;padding-inline:24px}
+.pa-root.ks .ks-paper{max-width:830px;margin:5vh auto;padding:22px}
+.pa-root.ks .ks-paper .ks-form{border-radius:22px;background:white;box-shadow:0 10px 40px #5853ac16;border:1px solid #d5d8f9}
+.pa-root.ks article{white-space:pre-wrap;line-height:1.85;margin-top:30px;overflow-wrap:anywhere}
+.pa-root.ks [role=status]{background:var(--panel);text-align:center;padding:8px;overflow-wrap:anywhere}
+@container studio (max-width: 940px){
+.pa-root.ks nav{display:none}
+.pa-root.ks footer{display:flex;justify-content:space-around;gap:0;border-top:1px solid var(--line);padding:4px 0}
+.pa-root.ks footer button{flex-direction:column;gap:3px;padding:6px;font-size:12px}
+.pa-root.ks header strong{font-size:16px;gap:5px}
+.pa-root.ks header{gap:4px;padding:6px 12px}
+.pa-root.ks header button{padding:4px;font-size:13px}
+.pa-root.ks .ks-home{margin-top:14px}
+.pa-root.ks .ks-grid{grid-template-columns:repeat(2,1fr);gap:16px 10px}
+.pa-root.ks .ks-grid .ks-art{aspect-ratio:1.12}
+.pa-root.ks .ks-tools{gap:5px;margin:15px 0}
+.pa-root.ks .ks-tools button{flex-direction:column;padding:5px;font-size:13px}
+.pa-root.ks .ks-hero{height:280px}
+.pa-root.ks .ks-hero>div{justify-content:flex-end;background:linear-gradient(0deg,#081635cf,transparent)}
+.pa-root.ks .ks-hero small{font-size:10px}
+.pa-root.ks .ks-work{display:block;height:auto}
+.pa-root.ks .ks-stage{padding:12px;gap:9px}
+.pa-root.ks .ks-view{flex:none;height:27vh;min-height:172px}
+.pa-root.ks .ks-strip button{height:46px}
+.pa-root.ks .ks-form{gap:12px;padding:15px}
+.pa-root.ks textarea{height:88px}
+}
+@media(prefers-reduced-motion:reduce){.pa-root.ks button{transition:none}}

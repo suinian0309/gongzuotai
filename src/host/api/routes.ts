@@ -16,6 +16,8 @@
  *   shared.ts      — ApiDeps / RegisterRoute types and shared helpers
  */
 
+import {readFile as studioRead} from 'node:fs/promises'
+import {relay,endpoint} from '../../studio/gateway'
 import { registerAssetRoutes } from './routes/assets'
 import { registerContentRoutes } from './routes/content'
 import { registerCreationRoutes } from './routes/creations'
@@ -36,6 +38,18 @@ import type { ApiDeps, RegisterRoute } from './routes/shared'
 export type { ApiDeps, RegisterRoute } from './routes/shared'
 
 export function registerApiRoutes(deps: ApiDeps, register: RegisterRoute) {
+  register('/api/paipiange.studio.templates',['GET'],async () => new Response(
+    new Uint8Array(await studioRead(new URL('./templates.png',import.meta.url))),
+    {headers:{'Content-Type':'image/png'}}
+  ))
+  register('/api/paipiange.studio', ['POST'], async request => {
+    try {
+      return Response.json(await relay(endpoint,await request.json()),{headers:{'Cache-Control':'no-store'}})
+    } catch (e) {
+      const message=e instanceof Error && /^中转站 HTTP [0-9]{3}$/.test(e.message)?e.message:'请求失败，请检查网关配置与网络'
+      return Response.json({error:message},{status:502})
+    }
+  })
   registerCreationRoutes(deps, register)
   registerGenerationRoutes(deps, register)
   registerAssetRoutes(deps, register)

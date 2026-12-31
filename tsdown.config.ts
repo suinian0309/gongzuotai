@@ -13,6 +13,7 @@ function rawPlugin() {
   return {
     name: 'paipiange-raw-loader',
     async load(id: string) {
+        if (id.endsWith('templates.png?inline')) return {code: "export default '/api/paipiange.studio.templates'", moduleType:'js' as const}
       if (!id.endsWith('?raw')) return null
       const source = await readFile(id.slice(0, -4), 'utf8')
       return { code: `export default ${JSON.stringify(source)}`, moduleType: 'js' as const }
@@ -41,6 +42,7 @@ function copyAssetsPlugin() {
     name: 'paipiange-copy-assets',
     writeBundle() {
       const outDir = join(projectRoot, 'lib')
+      copyFileSync(join(projectRoot,'src/studio/templates.png'),join(outDir,'templates.png'))
       if (!existsSync(sourceDir)) return
       const copy = (src: string, dst: string) => {
         if (!existsSync(src)) return
@@ -239,6 +241,7 @@ export default defineConfig([
     outDir: 'lib',
     format: 'esm',
     platform: 'node',
+    define:{__STUDIO_URL__: JSON.stringify(process.env.STUDIO_URL || ''),},
     clean: true,
     dts: true,
     external: hostExternals,
@@ -259,6 +262,7 @@ export default defineConfig([
     noExternal: ['@phosphor-icons/react'],
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
+    __STUDIO_URL__: JSON.stringify(process.env.STUDIO_URL || ''),
     },
     banner: {
       // id 必须等于 package name（构建 dsh-paipiange 时是 dsh-paipiange，构建 paipiange 时是 paipiange），

@@ -1,5 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { FilmSlate, Warning } from '@phosphor-icons/react'
+import {useState} from 'react'
+import {Studio} from '../studio/Studio'
+import {apiFetch} from './app/hostClient/client'
 import type { ComponentType } from 'react'
 import { PaipiangeRoot } from './app/PaipiangeRoot'
 import { ErrorBoundary } from './app/ErrorBoundary'
@@ -24,11 +27,13 @@ function RootErrorFallback(error: Error, reset: () => void) {
 }
 
 function PaipiangePanel() {
+  const [classic,setClassic]=useState(false)
   return (
     <>
       <style>{styles}</style>
       <ErrorBoundary fallback={RootErrorFallback}>
-        <PaipiangeRoot />
+        {classic ? <><button style={{minHeight:44}} onClick={()=>setClassic(false)}>← Kejicode Studio</button><PaipiangeRoot /></> :
+        <Studio legacy={()=>setClassic(true)} send={request=>apiFetch('.studio',{method:'POST',body:JSON.stringify(request)})} />}
       </ErrorBoundary>
     </>
   )
@@ -55,7 +60,7 @@ export function apply(ctx: Context) {
             name: 'sidebar.panellist',
             id: 'paipiange',
             order: 70,
-            label: () => '拍片哥工作台',
+            label: () => 'Kejicode Studio',
           },
           PaipiangeSidebarIcon,
         )
