@@ -63,6 +63,7 @@ public final class StudioActivity extends Activity {
                         else if (accept.equals("image/webp") || accept.equals(".webp")) mime.add("image/webp");
                         else if (accept.equals("application/json") || accept.equals(".json")) mime.add("application/json");
                         else if (accept.equals("text/plain")) mime.add("text/plain");
+                        else if (accept.equals("text/csv") || accept.equals(".csv")) mime.add("text/csv");
                     }
                 }
                 if (mime.isEmpty()){fileChooserCallback=null;callback.onReceiveValue(null);message("不支持此文件类型");return true;}

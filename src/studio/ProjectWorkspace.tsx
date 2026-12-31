@@ -1,0 +1,62 @@
+import {useEffect,useState} from 'react'
+import {workflowTemplates,maxProjectTitle,maxStagePrompt,maxProjects,type StudioProject} from './workflows'
+type Props={
+  projects:StudioProject[]; activeId:string|null|undefined; onSelect:(id:string)=>void
+  onCreate:(type:string,title:string)=>void; onRename:(id:string,title:string)=>void
+  onPrompt:(projectId:string,stageId:string,prompt:string)=>void
+  onRun:(projectId:string,stageId:string)=>void; onMarkDone:(projectId:string,stageId:string)=>void
+  onDelete:(projectId:string)=>void; onBack:()=>void
+}
+const kindLabel={1:'图片创作',2:'视频创作',3:'文字创作'}
+export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,onPrompt,onRun,onMarkDone,onDelete,onBack}:Props){
+  const [selectedType,selectType]=useState(workflowTemplates[0].type)
+  const [newTitle,setNewTitle]=useState('')
+  const project=projects.find(p=>p.id===activeId)
+  const [title,setTitle]=useState('')
+  useEffect(()=>{setTitle(project?.title||'')},[project?.id,project?.title])
+  const template=workflowTemplates.find(t=>t.type===project?.type)
+  const complete=project?.stages.filter(st=>st.status==='done').length||0
+  const total=project?.stages.length||0
+  const submitTitle=()=>{if(project){const text=title.trim();if(text&&text!==project.title)onRename(project.id,text);else setTitle(project.title)}}
+  const deleteProject=()=>{if(project&&window.confirm('删除项目「'+project.title+'」？此操作仅移除项目流程，无法撤销。已有作品不在此处删除。'))onDelete(project.id)}
+  return <div className="ks-project">
+    <header className="ks-project-header">
+      <button type="button" onClick={onBack}>返回创作首页</button>
+      <div><h2>专业工坊 · 项目工作区</h2><p>从原版工坊的流程拆分创作任务，按阶段执行、记录作品、继续上次项目。引擎/自动排版能力以实际接入为准。</p></div>
+    </header>
+    <div className="ks-project-layout">
+      <aside className="ks-project-sidebar">
+        <h3>新建项目</h3>
+        <form className="ks-project-create" onSubmit={e=>{e.preventDefault();if(newTitle.trim()){onCreate(selectedType,newTitle.trim());setNewTitle('')}}}>
+          <label>工坊类型<select aria-label="工坊类型" value={selectedType} onChange={e=>selectType(e.target.value)}>{workflowTemplates.map(t=><option key={t.type} value={t.type}>{t.title}</option>)}</select></label>
+          <p>{workflowTemplates.find(t=>t.type===selectedType)?.description}</p>
+          <label>项目名称<input value={newTitle} aria-label="项目名称" maxLength={maxProjectTitle} placeholder="例如：产品宣传系列" onChange={e=>setNewTitle(e.target.value)} required/></label>
+          <button type="submit" className="ks-action" disabled={!newTitle.trim()||projects.length>=maxProjects}>创建项目</button>
+          {projects.length>=maxProjects&&<p role="status">项目数量已达本地上限，请先清理。</p>}
+        </form>
+        <h3>我的项目 <small>{projects.length}</small></h3>
+        {!projects.length&&<p>选择一种专业工坊并创建项目即可开始。</p>}
+        <div className="ks-project-list">{projects.map(p=>{
+          const count=p.stages.filter(stage=>stage.status==='done').length
+          const label=workflowTemplates.find(t=>t.type===p.type)?.title||p.type
+          return <button type="button" key={p.id} onClick={()=>onSelect(p.id)} className={'ks-project-list-item'+(p.id===activeId?' ks-project-active':'')} aria-pressed={p.id===activeId}>
+            <strong>{p.title}</strong><span>{label} · {count}/{p.stages.length} 阶段</span><progress value={count} max={p.stages.length||1} aria-label={p.title+'完成进度'}/>
+          </button>
+        })}</div>
+      </aside>
+      <section className="ks-project-detail">
+        {!project?<div className="ks-project-empty"><h3>选择专业创作流程</h3><div className="ks-project-templates">{workflowTemplates.map(t=><button key={t.type} type="button" onClick={()=>selectType(t.type)} className={'ks-project-template'+(selectedType===t.type?' ks-project-active':'')}><strong>{t.title}</strong><span>{t.description}</span><small>{t.stages.length} 个阶段</small></button>)}</div></div>:
+        <>
+          <div className="ks-project-summary"><div><small>{template?.title||project.type}</small><label>项目名称<input aria-label="编辑项目名称" maxLength={maxProjectTitle} value={title} onChange={e=>setTitle(e.target.value)} onBlur={submitTitle} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}}/></label></div><button type="button" className="ks-project-delete" onClick={deleteProject}>删除项目</button></div>
+          <div className="ks-project-progress"><span>{complete}/{total} 阶段完成 · {Math.round(complete*100/(total||1))}%</span><progress value={complete} max={total||1} aria-label="项目完成进度"/></div>
+          <p className="ks-project-note">点击「进入创作」仅将提示词带到对应编辑器；确认模型和费用后再生成。阶段可手动完成或撤销，关联作品由实际生成记录建立。</p>
+          <ol className="ks-project-stages">{project.stages.map((stage,index)=><li key={stage.id} className={'ks-project-stage'+(stage.status==='done'?' ks-project-stage-done':'')}>
+            <header className="ks-project-stage-header"><span className="ks-project-stage-number">{String(index+1).padStart(2,'0')}</span><div><h3>{stage.title}</h3><span>{kindLabel[stage.kind]} · {stage.status==='done'?'已完成':'待处理'} · {stage.workIds.length} 个关联作品</span></div></header>
+            <label>本阶段提示词<textarea aria-label={stage.title+'提示词'} maxLength={maxStagePrompt} rows={4} value={stage.prompt} onChange={e=>onPrompt(project.id,stage.id,e.target.value)}/></label>
+            <div className="ks-project-actions"><button type="button" disabled={!stage.prompt.trim()} className="ks-action" onClick={()=>onRun(project.id,stage.id)}>进入{kindLabel[stage.kind]}</button><button type="button" onClick={()=>onMarkDone(project.id,stage.id)}>{stage.status==='done'?'撤销完成':'标记完成'}</button></div>
+          </li>)}</ol>
+        </>}
+      </section>
+    </div>
+  </div>
+}

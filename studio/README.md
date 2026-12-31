@@ -34,3 +34,7 @@ ELECTRON_DIST 指向专用的 Electron 45.8.2 Windows x64 发行包解压目录�
 ## P0 开发交接
 
 见 [P0_HANDOFF.md](./P0_HANDOFF.md)，包含持久化、图片编辑、提示词库、视频恢复与实测范围。
+
+## 专业工作台整合路线图
+
+本轮与后续完整功能矩阵、实际验收与构建产物见 [ROADMAP.md](./ROADMAP.md)。

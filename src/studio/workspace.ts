@@ -1,10 +1,19 @@
-export type Work = {kind:1|2|3; prompt:string; source:string; id:string; createdAt:number}
-export type VideoTask = {id:string; prompt:string; model:string; status:string}
-export type Workspace = {works:Work[]; task:VideoTask|null}
+import {normalizeProjects,type StudioProject} from './workflows'
+export type ProjectLink = {projectId:string;stageId:string}
+export type Work = {kind:1|2|3; prompt:string; source:string; id:string; createdAt:number;link?:ProjectLink}
+export type VideoTask = {id:string; prompt:string; model:string; status:string;link?:ProjectLink;logId?:string}
+export type StudioLog = {id:string;kind:1|2|3;model:string;prompt:string;createdAt:number;updatedAt:number;status:'running'|'queued'|'paused'|'done'|'failed'|'interrupted';message?:string;workId?:string;link?:ProjectLink}
+export type Workspace = {works:Work[]; task:VideoTask|null;projects:StudioProject[];logs:StudioLog[]}
 export const validTaskID = (id:string) => /^[a-zA-Z0-9_-]{1,256}$/.test(id)
-export const emptyWorkspace = ():Workspace => ({works:[],task:null})
+export const emptyWorkspace = ():Workspace => ({works:[],task:null,projects:[],logs:[]})
 export const maxWorks=80
 const maxSource=48*1024*1024
+function linkOf(value:unknown):ProjectLink|undefined{
+  if(!value||typeof value!=='object')return undefined
+  const p=value as ProjectLink
+  return typeof p.projectId==='string'&&typeof p.stageId==='string'
+    &&p.projectId.length<=256&&p.stageId.length<=256?{projectId:p.projectId,stageId:p.stageId}:undefined
+}
 export function validWork(value:unknown):value is Work {
   if(!value||typeof value!=='object')return false
   const w=value as Work
@@ -15,16 +24,37 @@ export function validWork(value:unknown):value is Work {
     (w.kind===1&&/^data:image\/(png|jpeg|webp);base64,/.test(w.source))||
     (w.kind===2&&w.source.startsWith('data:video/mp4;base64,'))
 }
+function normalizeLogs(value:unknown):StudioLog[]{
+  if(!Array.isArray(value))return []
+  const seen=new Set<string>()
+  return value.flatMap((x:StudioLog)=>{
+    if(!x||typeof x.id!=='string'||seen.has(x.id)||![1,2,3].includes(x.kind)||typeof x.model!=='string'||typeof x.prompt!=='string'||
+      !Number.isFinite(x.createdAt)||!Number.isFinite(x.updatedAt)||!['running','queued','paused','done','failed','interrupted'].includes(x.status))return []
+    seen.add(x.id)
+    const {id,kind,model,prompt,createdAt,updatedAt,status}=x
+    const link=linkOf(x.link)
+    return [{id,kind,model,prompt,createdAt,updatedAt,status,...(typeof x.message==='string'?{message:x.message.slice(0,500)}:{}),
+      ...(typeof x.workId==='string'?{workId:x.workId}:{}),...(link?{link}:{})}]
+  })
+}
 export function normalizeWorkspace(value:unknown):Workspace {
   if(!value||typeof value!=='object')return emptyWorkspace()
   const x=value as Workspace
-  const task=x.task
+  const task=x.task, taskLink=linkOf(task?.link)
   return {
-    works:Array.isArray(x.works)?x.works.filter(validWork).map(({kind,prompt,source,id,createdAt})=>({kind,prompt,source,id,createdAt})):[],
+    works:Array.isArray(x.works)?x.works.filter(validWork).map(({kind,prompt,source,id,createdAt,link})=>({kind,prompt,source,id,createdAt,...(linkOf(link)?{link:linkOf(link)}:{})})):[],
     task:task&&typeof task.id==='string'&&validTaskID(task.id)&&typeof task.prompt==='string'&&
-      typeof task.model==='string'&&typeof task.status==='string'?{id:task.id,prompt:task.prompt,model:task.model,status:task.status}:null
+      typeof task.model==='string'&&typeof task.status==='string'?{id:task.id,prompt:task.prompt,model:task.model,status:task.status,...(taskLink?{link:taskLink}:{}),...(typeof task.logId==='string'?{logId:task.logId}:{})}:null,
+    projects:normalizeProjects(x.projects),
+    logs:normalizeLogs(x.logs)
   }
 }
+export function restoreWorkspace(value:Workspace):Workspace {
+  // A request that was in flight when the app closed is uncertain, not failed or successful.
+  // Reopening never resubmits it; video task recovery is a separate explicit GET.
+  return {...value,logs:value.logs.map(log=>log.status==='running'?{...log,status:'interrupted'}:log)}
+}
+
 let dbPromise:Promise<IDBDatabase>|undefined
 function database():Promise<IDBDatabase>{
   if(!dbPromise)dbPromise=new Promise<IDBDatabase>((resolve,reject)=>{
