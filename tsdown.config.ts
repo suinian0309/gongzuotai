@@ -253,6 +253,7 @@ export default defineConfig([
     outDir: 'lib',
     format: 'cjs',
     platform: 'browser',
+    outputOptions: {inlineDynamicImports:true},
     clean: false,
     dts: false,
     outExtensions: () => ({ js: '.js' }),
