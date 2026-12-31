@@ -74,3 +74,8 @@
 .pa-root.ks textarea{height:88px}
 }
 @media(prefers-reduced-motion:reduce){.pa-root.ks button{transition:none}}
+.pa-root.ks .ks-inline{display:flex;gap:8px;align-items:flex-start;line-height:1.5}
+.pa-root.ks .ks-inline input{width:auto;margin-top:4px}
+.pa-root.ks input[type=file]{font-size:12px;max-width:100%}
+.pa-root.ks .ks-paper>button{margin-bottom:8px}
+.pa-root.ks .ks-work-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}.pa-root.ks .ks-work-row>button:first-child{flex:1;text-align:left}
