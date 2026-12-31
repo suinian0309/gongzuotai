@@ -47,7 +47,7 @@ function toReference(file:File):Promise<Reference>{
 }
 function workID(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}
 function when(t:number){return new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
-export function Studio({send,legacy}:{send:Transport;legacy?:()=>void}){
+export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>void}){
   const [page,go]=useState(0),[hero,slide]=useState(0),[preset,setPreset]=useState(0)
   const [key,setKey]=useState(''),[models,setModels]=useState<string[]>([])
   const [chosen,choose]=useState<Record<number,string>>({}),[size,setSize]=useState('1536x1024')
@@ -96,10 +96,10 @@ export function Studio({send,legacy}:{send:Transport;legacy?:()=>void}){
   function changeStage(projectId:string,stageId:string,patch:Parameters<typeof updateProjectStage>[2]){
     setProjects(old=>old.map(p=>p.id===projectId?updateProjectStage(p,stageId,patch):p))
   }
-  function runStage(projectId:string,stageId:string){
+  function runStage(projectId:string,stageId:string,text?:string){
     const p=projectOf(projectId),s=p?.stages.find(x=>x.id===stageId)
-    if(!s||!s.prompt.trim())return
-    setActiveId(projectId);open(s.kind);setStageLink({projectId,stageId});write(old=>({...old,[s.kind]:s.prompt}))
+    if(!s||!(text??s.prompt).trim())return
+    setActiveId(projectId);open(s.kind);setStageLink({projectId,stageId});write(old=>({...old,[s.kind]:text??s.prompt}))
   }
   function updateLog(id:string,patch:Partial<StudioLog>){
     setLogs(old=>old.map(l=>l.id===id?{...l,...patch,updatedAt:Date.now()}:l))
@@ -255,7 +255,7 @@ export function Studio({send,legacy}:{send:Transport;legacy?:()=>void}){
       <div className="ks-crumb"><span>工作空间</span><CaretRight size={13}/><b>{gallery?'提示词中心':titles[page]}</b></div>
       <span className="ks-top-spacer"/>
       <span className="ks-connection-badge"><i className={models.length?'on':''}/>{models.length?models.length+' 个模型':'未连接'}</span>
-      {legacy&&<button disabled={busy} onClick={legacy}>原版工坊</button>}
+      {legacy&&<button disabled={busy} onClick={()=>legacy()}>原版工坊</button>}
       <button disabled={busy} onClick={connect}><Key/>{models.length?'已连接':'连接'}</button>
     </header>
     <div className="ks-shell">
@@ -269,7 +269,7 @@ export function Studio({send,legacy}:{send:Transport;legacy?:()=>void}){
       <div className="ks-content">
     {storageWarning&&<div role="status">{storageWarning}</div>}
     {notice&&<div role="status">{notice}</div>}
-    <main>
+    <main key={gallery?'gallery':page}>
     {gallery?<PromptGallery onApply={text=>{write(old=>({...old,1:text}));go(1);showGallery(false)}} onClose={()=>showGallery(false)} hostCatalog={!!legacy}/>:<>
     {page===0&&<div className="ks-home ks-dashboard">
       <div className="ks-dashboard-heading"><div><small>CREATIVE CONTROL CENTER</small><h1>让创意成为完整作品</h1><p>从灵感、项目规划、模型调用到成果管理，一个本地创作工作空间。</p></div><button className="ks-action" disabled={!loaded} onClick={()=>open(6)}><Plus size={20}/>创建项目</button></div>
@@ -286,6 +286,7 @@ export function Studio({send,legacy}:{send:Transport;legacy?:()=>void}){
       <div className="ks-recent">{projects.length?projects.slice(0,4).map(p=><button key={p.id} onClick={()=>{setActiveId(p.id);open(6)}}><Folder size={20}/><span><b>{p.title}</b><small>{p.stages.filter(s=>s.status==='done').length}/{p.stages.length} 阶段 · {when(p.updatedAt)}</small></span><CaretRight/></button>):<div className="ks-empty-mini">还没有项目。选择上方工坊，创建第一个工作流。</div>}</div>
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
     </div>}
+    {page===6&&legacy&&projectOf(activeId)&&<button className="ks-context" disabled={busy} title="原版工坊使用独立项目与后端设置" onClick={()=>legacy(projectOf(activeId)?.type)}>进入原版{workflowTemplates.find(w=>w.type===projectOf(activeId)?.type)?.title} · 独立项目 <ArrowRight/></button>}
     {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} onSelect={setActiveId} onCreate={createProject}
       onDocument={(id,document)=>setProjects(old=>old.map(p=>p.id===id?updateProjectDocument(p,document):p))}
       onRename={(id,title)=>setProjects(old=>old.map(p=>p.id===id?{...p,title,updatedAt:Date.now()}:p))}

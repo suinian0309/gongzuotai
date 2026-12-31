@@ -6,6 +6,10 @@ import {apiFetch} from './app/hostClient/client'
 import type { ComponentType } from 'react'
 import { PaipiangeRoot } from './app/PaipiangeRoot'
 import { ErrorBoundary } from './app/ErrorBoundary'
+import graphicEditorCss from '../studio/editors/graphicEditor.css?raw'
+import articleEditorCss from '../studio/editors/articleEditor.css?raw'
+import storyboardCss from '../studio/editors/storyboard.css?raw'
+import ecomEditorCss from '../studio/editors/ecomEditor.css?raw'
 import styles from './styles.css?raw'
 
 function PaipiangeSidebarIcon({ size = 16 }: { size?: number }) {
@@ -27,13 +31,19 @@ function RootErrorFallback(error: Error, reset: () => void) {
 }
 
 function PaipiangePanel() {
-  const [classic,setClassic]=useState(false)
+  const [classic,setClassic]=useState('')
   return (
     <>
       <style>{styles}</style>
+      <style>{[graphicEditorCss,articleEditorCss,storyboardCss,ecomEditorCss].join('\n')}</style>
       <ErrorBoundary fallback={RootErrorFallback}>
-        {classic ? <><button style={{minHeight:44}} onClick={()=>setClassic(false)}>← Kejicode Studio</button><PaipiangeRoot /></> :
-        <Studio legacy={()=>setClassic(true)} send={request=>apiFetch('.studio',{method:'POST',body:JSON.stringify(request)})} />}
+        {classic && <div style={{display:'flex',flexDirection:'column',height:'100%',minHeight:0}}>
+          <button style={{minHeight:44}} onClick={()=>setClassic('')}>← 返回 Kejicode Studio</button>
+          <div style={{flex:1,minHeight:0,overflow:'auto'}}><PaipiangeRoot start={classic}/></div>
+        </div>}
+        <div style={{display:classic?'none':'contents'}}>
+          <Studio legacy={kind=>setClassic(kind||'home')} send={request=>apiFetch('.studio',{method:'POST',body:JSON.stringify(request)})} />
+        </div>
       </ErrorBoundary>
     </>
   )

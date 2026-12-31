@@ -38,3 +38,5 @@ ELECTRON_DIST 指向专用的 Electron 45.8.2 Windows x64 发行包解压目录�
 ## 专业工作台整合路线图
 
 本轮与后续完整功能矩阵、实际验收与构建产物见 [ROADMAP.md](./ROADMAP.md)。
+
+[上游 0.5.6、漫画童书、在线提示词和三端验证](./P1B_HANDOFF.md)

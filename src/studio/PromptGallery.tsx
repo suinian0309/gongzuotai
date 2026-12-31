@@ -154,10 +154,26 @@ export function PromptGallery({onApply,onClose,hostCatalog=false}:{onApply:(prom
     const p=historyPos+step;if(p<0||p>=randomHistory.length)return
     const entry=local.find(e=>galleryKey(e)===randomHistory[p]);if(entry){setHistoryPos(p);select(entry)}
   }
-  async function importFiles(files:File[]){
-    if(!files.length||importing)return
+  async function importFiles(files:File[],online=false){
+    if((!online&&!files.length)||importing)return
     setNotice('');setImporting(true)
     try{
+      if(online){
+        if(!GALLERY_FILES.some(([path])=>path===downloadFile))throw Error('无效分类')
+        setNotice('正在读取官方文字目录…')
+        const response=await fetch(downloadUrl,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)})
+        if(!response.ok||!response.body)throw Error('目录下载失败 HTTP '+response.status)
+        const reader=response.body.getReader(),parts:BlobPart[]=[]
+        let bytes=0
+        while(true){
+          const {done,value}=await reader.read()
+          if(done)break
+          bytes+=value.byteLength
+          if(bytes>IMPORT_MAX_BYTES){await reader.cancel();throw Error('目录超过 24 MB，请按分类导入')}
+          parts.push(new Uint8Array(value))
+        }
+        files=[new File(parts,downloadFile.split('/').pop()!)]
+      }
       let next=external,added=0,skipped=0,success=0,failed=0
       for(const file of files){
         try{
@@ -203,6 +219,7 @@ export function PromptGallery({onApply,onClose,hostCatalog=false}:{onApply:(prom
       {importOpen&&<>
         <p>来源：lukaizj/prompt-gallery。官方目录 27,036 条包括 7,564 条精选原库与 19,472 条扩展库。CSV 只有目录元数据，补充匹配的 JSON 全文后方可使用。图片、提示词和元数据来自收集整理，商用/再分发须核验相关权利。本应用不自动联网，不打包第三方图片。</p>
         <div style={rowStyle}><label style={{flex:'1 1 260px'}}>官方分类下载<select value={downloadFile} onChange={e=>setDownloadFile(e.currentTarget.value)}>{GALLERY_FILES.map(([file,label])=><option key={file} value={file}>{label}</option>)}</select></label>
+        <button type="button" disabled={!storageReady||importing} onClick={()=>void importFiles([],true)}>在线导入所选目录</button>
         <a href={downloadUrl} target="_blank" rel="noopener noreferrer" download>打开官方下载地址</a></div>
         <input aria-label="官方 JSON 下载地址" readOnly value={downloadUrl} onFocus={e=>e.currentTarget.select()}/>
         <small>客户端如禁止外部打开，可复制地址到浏览器后保存。完整目录可以先导入 CSV，再分批导入 4 个扩展 JSON 与精选全文。</small>

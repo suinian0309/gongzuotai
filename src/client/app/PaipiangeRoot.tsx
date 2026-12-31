@@ -33,9 +33,10 @@ import { DEFAULT_REMOTE_CAROUSEL } from './defaultCarousel'
 import type { PromptPreset } from './promptLibrary/catalog'
 import type { MusePromptEntry } from './museStudio/promptCatalog/catalog'
 
-export function PaipiangeRoot() {
-  const [activePage, setActivePage] = useState<PageId>('home')
-  const [studio, setStudio] = useState<StudioId | null>(null)
+export function PaipiangeRoot({start}: {start?: string} = {}) {
+  const entry = (['gzh','comic','storybook','ecom','muse','graphic'] as const).find(id => id === start)
+  const [activePage, setActivePage] = useState<PageId>(start === 'video' ? 'videoStudio' : entry === 'graphic' ? 'create' : entry ?? 'home')
+  const [studio, setStudio] = useState<StudioId | null>(entry ?? null)
   const [selectedCreation, setSelectedCreation] = useState<CreationRecord | null>(null)
   const [creations, setCreations] = useState<CreationRecord[]>([])
   const [storageSource, setStorageSource] = useState<'host' | 'local' | 'loading'>('loading')

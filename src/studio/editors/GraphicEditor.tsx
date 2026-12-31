@@ -12,7 +12,7 @@ const layouts:Record<GraphicLayout,string>={cover:'封面',feature:'图文',quot
 const themes=[{label:'奶油暖棕',bg:'#f5efe7',fg:'#272520',ac:'#b85448'},{label:'蓝调科技',bg:'#e9f1fa',fg:'#132a41',ac:'#3972b9'},{label:'极简墨绿',bg:'#ecf0e8',fg:'#223d34',ac:'#3b7f69'},{label:'夜色金',bg:'#1e2431',fg:'#f8f3e6',ac:'#d9af6b'},{label:'粉紫',bg:'#f8edf7',fg:'#33283e',ac:'#aa5088'}]
 function download(filename:string,data:string,mime:string){return downloadEditorFile(new Blob([data],{type:mime}),filename).catch(error=>window.alert(error instanceof Error?error.message:String(error)))}
 /** Only user-selected local raster images, downsampled; no network access, metadata discarded. */
-async function readGraphicImage(file:File):Promise<string>{
+export async function readGraphicImage(file:File):Promise<string>{
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024)throw new Error('请选择 20 MB 以内的 PNG、JPEG 或 WebP 图片。')
   const url=URL.createObjectURL(file)
   try {

@@ -22,8 +22,25 @@ public final class StudioActivity extends Activity {
             if (!base.matches("https://[A-Za-z0-9.-]+/v1")) throw new IOException("Invalid endpoint");
         } catch(Exception e) {throw new IllegalStateException(e);}
         web=new WebView(this);
-        setContentView(web);
-        web.setOnApplyWindowInsetsListener((v,w)->{
+        android.widget.FrameLayout root=new android.widget.FrameLayout(this);
+        root.setBackgroundColor(android.graphics.Color.WHITE);
+        root.addView(web);
+        setContentView(root);
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().getInsetsController().setSystemBarsAppearance(
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        }
+        root.setOnApplyWindowInsetsListener((v,w)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets safe=w.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+                return android.view.WindowInsets.CONSUMED;
+            }
             v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),w.getSystemWindowInsetRight(),w.getSystemWindowInsetBottom());
             return w;
         });

@@ -1,0 +1,22 @@
+.pa-root.ks .ks-book{border:0;padding:4px;margin:0;min-width:0;container-type:inline-size}
+.ks-book .kb-layout{display:grid;grid-template-columns:minmax(190px,21%) minmax(0,1fr) minmax(240px,26%);align-items:start;gap:16px}
+.ks-book .kb-layout>div{min-width:0;border:1px solid var(--ks-border,#e2e6eb);border-radius:14px;padding:16px;background:var(--ks-panel,#fff)}
+.ks-book .kb-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+.ks-book .kb-line h3{margin-right:auto}
+.pa-root.ks .ks-book .kb-line button{min-height:44px;background:#f0f3fa;color:#263354;padding:8px 12px}
+.pa-root.ks .ks-book .kb-line button[aria-pressed=true]{color:white;background:#245ee8}
+.ks-book .kb-layout label{display:block;margin-bottom:12px;min-width:0}
+.pa-root.ks .ks-book :is(input,textarea,select){display:block;width:100%;min-width:0;max-width:100%;border:1px solid #dde2ee;margin:4px 0;padding:8px;border-radius:8px}
+.ks-book .kb-layout textarea{min-height:88px}
+.ks-book .kb-layout details{border-top:1px solid #dfe3ed;padding:8px 0}
+.ks-book .kb-layout summary{cursor:pointer;font-weight:600;min-height:40px;overflow-wrap:anywhere}
+.ks-book .kb-layout img{display:block;width:100%;max-height:340px;object-fit:contain}
+.ks-book .kb-paper{padding:20px;background:#f6f8fd;color:#202b42;border-radius:12px;overflow-wrap:anywhere}
+.ks-book .kb-paper p{white-space:pre-wrap;line-height:1.9}
+.ks-book .kb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:16px}
+.ks-book :is(.kb-n1,.kb-n2){grid-template-columns:1fr}
+.ks-book .kb-n3 button:first-child{grid-column:span 2}
+.pa-root.ks .ks-book .kb-grid button{border:2px solid #273245;flex-direction:column;min-width:0;min-height:145px;white-space:pre-wrap;overflow-wrap:anywhere;background:white;color:#1f3042;padding:8px}
+.ks-book .kb-grid button[aria-pressed=true]{outline:3px solid #628fff;outline-offset:2px}
+.ks-book .kb-grid button>*{max-width:100%}
+@container (max-width:830px){.ks-book .kb-layout{display:flex;flex-direction:column}.ks-book .kb-layout>div{width:100%;padding:12px}.ks-book .kb-layout>div:nth-child(2){order:-1}.ks-book .kb-layout>div:first-child{order:2}.ks-book .kb-paper{padding:10px}}

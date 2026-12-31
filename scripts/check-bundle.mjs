@@ -33,6 +33,9 @@ if (existsSync(clientPath)) {
     )
   }
   const source = readFileSync(clientPath, 'utf8')
+  if (/require\(["']\.\/[^"']+\.js["']\)/.test(source)) {
+    errors.push('Harness client must not require split local scripts')
+  }
   if (source.includes('import(')) {
     errors.push('lib/client.js contains dynamic import( — violates single-chunk Harness contract')
   }
