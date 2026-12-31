@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog } = require('electron')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { relay } = require('./relay.cjs')
@@ -14,6 +14,18 @@ app.whenReady().then(() => {
   ipcMain.handle('studio:send',async (e,req)=>{
     if(e.senderFrame!==win.webContents.mainFrame || e.senderFrame.url!==pathToFileURL(file).href) throw Error('无效来源')
     return await relay(base,req)
+  })
+  ipcMain.handle('studio:save-editor',async(e,data,name)=>{
+    if(e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==pathToFileURL(file).href)throw Error('无效来源')
+    if(typeof data!=='string'||data.length>48*1024*1024||typeof name!=='string'||name.length>160||/[\\/:*?"<>|\u0000-\u001f]/.test(name))throw Error('导出文件无效')
+    const match=/^data:(image\/png|image\/jpeg|image\/webp|application\/json|text\/html|text\/plain|text\/markdown|text\/csv|application\/zip)(?:;charset=utf-8)?;base64,([a-zA-Z0-9+/]+={0,2})$/.exec(data)
+    if(!match)throw Error('不支持此导出格式')
+    const bytes=Buffer.from(match[2],'base64')
+    if(!bytes.length||bytes.length>32*1024*1024||bytes.toString('base64')!==match[2])throw Error('导出数据无效，请减少文件大小')
+    const result=await dialog.showSaveDialog(win,{defaultPath:name})
+    if(result.canceled||!result.filePath)return false
+    await require('node:fs/promises').writeFile(result.filePath,bytes)
+    return true
   })
   win.loadFile(file)
 })

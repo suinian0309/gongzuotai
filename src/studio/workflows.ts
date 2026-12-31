@@ -1,7 +1,7 @@
 export type ProjectKind = 1|2|3
 export type ProjectStatus = 'todo'|'done'
 export type ProjectStage = {id:string;title:string;kind:ProjectKind;prompt:string;status:ProjectStatus;workIds:string[]}
-export type StudioProject = {id:string;title:string;type:string;createdAt:number;updatedAt:number;stages:ProjectStage[]}
+export type StudioProject = {id:string;title:string;type:string;createdAt:number;updatedAt:number;stages:ProjectStage[];document?:Record<string,unknown>}
 type StagePreset = Omit<ProjectStage,'status'|'workIds'>
 export type WorkflowTemplate = {type:string;title:string;description:string;stages:readonly StagePreset[]}
 const s=(id:string,title:string,kind:ProjectKind,prompt:string):StagePreset=>({id,title,kind,prompt})
@@ -75,6 +75,19 @@ function workIDs(value:unknown):string[] {
 }
 const cleanTitle=(value:unknown)=>typeof value==='string'?value.trim().slice(0,maxProjectTitle):''
 const cleanPrompt=(value:unknown,max=maxStagePrompt)=>typeof value==='string'?value.slice(0,max):''
+export const maxProjectDocumentBytes=80*1024*1024
+export function normalizeProjectDocument(value:unknown):Record<string,unknown>|undefined {
+  if(!value||typeof value!=='object'||Array.isArray(value))return undefined
+  try{
+    const raw=JSON.stringify(value)
+    if(!raw||raw.length>maxProjectDocumentBytes)return undefined
+    return JSON.parse(raw) as Record<string,unknown>
+  }catch{return undefined}
+}
+export function updateProjectDocument(project:StudioProject,value:unknown):StudioProject {
+  const document=normalizeProjectDocument(value)
+  return document?{...project,document,updatedAt:Math.max(Date.now(),project.createdAt,project.updatedAt)}:project
+}
 export function createStudioProject(type:string,title:string):StudioProject {
   const template=workflowTemplates.find(t=>t.type===type)
   if(!template)throw Error('未知工坊类型')
@@ -100,7 +113,8 @@ export function normalizeProjects(value:unknown):StudioProject[] {
       return {...defaults,prompt:typeof source?.prompt==='string'?cleanPrompt(source.prompt):defaults.prompt,status:stageStatus(source?.status)?source.status:'todo',workIds:workIDs(source?.workIds)}
     })
     ids.add(p.id)
-    result.push({id:p.id,title,type:template.type,createdAt:p.createdAt,updatedAt:Math.max(p.updatedAt,p.createdAt),stages})
+    const document=normalizeProjectDocument(p.document)
+    result.push({id:p.id,title,type:template.type,createdAt:p.createdAt,updatedAt:Math.max(p.updatedAt,p.createdAt),stages,...(document?{document}:{})})
     if(result.length===maxProjects)break
   }
   return result

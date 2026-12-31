@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,Folder,Key,SquaresFour,ListChecks,BookOpen,Plus,Stack,ChartBar,CaretRight,CheckCircle,MagnifyingGlass,CirclesFour} from '@phosphor-icons/react'
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
 import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,modelsForPage,modelKind,validTaskID,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
-import {workflowTemplates,createStudioProject,updateProjectStage,maxProjects,type StudioProject} from './workflows'
+import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {PromptGallery} from './PromptGallery'
 import sheet from './templates.png?inline'
@@ -287,6 +287,7 @@ export function Studio({send,legacy}:{send:Transport;legacy?:()=>void}){
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
     </div>}
     {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} onSelect={setActiveId} onCreate={createProject}
+      onDocument={(id,document)=>setProjects(old=>old.map(p=>p.id===id?updateProjectDocument(p,document):p))}
       onRename={(id,title)=>setProjects(old=>old.map(p=>p.id===id?{...p,title,updatedAt:Date.now()}:p))}
       onPrompt={(id,stageId,text)=>changeStage(id,stageId,{prompt:text})}
       onRun={runStage} onMarkDone={(id,stageId)=>{const s=projectOf(id)?.stages.find(x=>x.id===stageId);if(s)changeStage(id,stageId,{status:s.status==='done'?'todo':'done'})}}

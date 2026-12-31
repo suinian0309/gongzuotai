@@ -1,18 +1,26 @@
-import {useEffect,useState} from 'react'
+import {lazy,Suspense,useEffect,useState} from 'react'
+const EcommerceEditor=lazy(()=>import('./editors/EcommerceEditor'))
+const GraphicEditor=lazy(()=>import('./editors/GraphicEditor'))
+const ArticleEditor=lazy(()=>import('./editors/ArticleEditor'))
+const StoryboardEditor=lazy(()=>import('./editors/StoryboardEditor'))
 import {workflowTemplates,maxProjectTitle,maxStagePrompt,maxProjects,type StudioProject} from './workflows'
 type Props={
   projects:StudioProject[]; activeId:string|null|undefined; onSelect:(id:string)=>void
   onCreate:(type:string,title:string)=>void; onRename:(id:string,title:string)=>void
   onPrompt:(projectId:string,stageId:string,prompt:string)=>void
   onRun:(projectId:string,stageId:string)=>void; onMarkDone:(projectId:string,stageId:string)=>void
-  onDelete:(projectId:string)=>void; onBack:()=>void
+  onDelete:(projectId:string)=>void; onBack:()=>void; onDocument:(projectId:string,document:Record<string,unknown>)=>void
 }
 const kindLabel={1:'图片创作',2:'视频创作',3:'文字创作'}
-export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,onPrompt,onRun,onMarkDone,onDelete,onBack}:Props){
+export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,onPrompt,onRun,onMarkDone,onDelete,onBack,onDocument}:Props){
   const [selectedType,selectType]=useState(workflowTemplates[0].type)
   const [newTitle,setNewTitle]=useState('')
   const project=projects.find(p=>p.id===activeId)
   const [title,setTitle]=useState('')
+  const [panel,setPanel]=useState<'workflow'|'editor'>('workflow')
+  const Editor=project?.type==='ecom'?EcommerceEditor:project?.type==='graphic'?GraphicEditor:project?.type==='gzh'?ArticleEditor:project?.type==='video'?StoryboardEditor:null
+  useEffect(()=>{setPanel('workflow')},[project?.id])
+
   useEffect(()=>{setTitle(project?.title||'')},[project?.id,project?.title])
   const template=workflowTemplates.find(t=>t.type===project?.type)
   const complete=project?.stages.filter(st=>st.status==='done').length||0
@@ -24,7 +32,7 @@ export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,o
       <button type="button" onClick={onBack}>返回创作首页</button>
       <div><h2>专业工坊 · 项目工作区</h2><p>从原版工坊的流程拆分创作任务，按阶段执行、记录作品、继续上次项目。引擎/自动排版能力以实际接入为准。</p></div>
     </header>
-    <div className="ks-project-layout">
+    <div className={"ks-project-layout"+(Editor&&panel==='editor'?' ks-editor-layout':'')}>
       <aside className="ks-project-sidebar">
         <h3>新建项目</h3>
         <form className="ks-project-create" onSubmit={e=>{e.preventDefault();if(newTitle.trim()){onCreate(selectedType,newTitle.trim());setNewTitle('')}}}>
@@ -50,11 +58,13 @@ export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,o
           <div className="ks-project-summary"><div><small>{template?.title||project.type}</small><label>项目名称<input aria-label="编辑项目名称" maxLength={maxProjectTitle} value={title} onChange={e=>setTitle(e.target.value)} onBlur={submitTitle} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}}/></label></div><button type="button" className="ks-project-delete" onClick={deleteProject}>删除项目</button></div>
           <div className="ks-project-progress"><span>{complete}/{total} 阶段完成 · {Math.round(complete*100/(total||1))}%</span><progress value={complete} max={total||1} aria-label="项目完成进度"/></div>
           <p className="ks-project-note">点击「进入创作」仅将提示词带到对应编辑器；确认模型和费用后再生成。阶段可手动完成或撤销，关联作品由实际生成记录建立。</p>
+          {Editor&&<div className="ks-editor-tabs" aria-label="项目工作区"><button type="button" aria-pressed={panel==='workflow'} onClick={()=>setPanel('workflow')}>创作流程</button><button type="button" aria-pressed={panel==='editor'} onClick={()=>setPanel('editor')}>专业编辑器</button></div>}
+          {Editor&&panel==='editor'?<Suspense fallback={<p role="status">正在载入本地编辑器…</p>}><Editor key={project.id} projectId={project.id} document={project.document} onSave={document=>onDocument(project.id,document)}/></Suspense>:
           <ol className="ks-project-stages">{project.stages.map((stage,index)=><li key={stage.id} className={'ks-project-stage'+(stage.status==='done'?' ks-project-stage-done':'')}>
             <header className="ks-project-stage-header"><span className="ks-project-stage-number">{String(index+1).padStart(2,'0')}</span><div><h3>{stage.title}</h3><span>{kindLabel[stage.kind]} · {stage.status==='done'?'已完成':'待处理'} · {stage.workIds.length} 个关联作品</span></div></header>
             <label>本阶段提示词<textarea aria-label={stage.title+'提示词'} maxLength={maxStagePrompt} rows={4} value={stage.prompt} onChange={e=>onPrompt(project.id,stage.id,e.target.value)}/></label>
             <div className="ks-project-actions"><button type="button" disabled={!stage.prompt.trim()} className="ks-action" onClick={()=>onRun(project.id,stage.id)}>进入{kindLabel[stage.kind]}</button><button type="button" onClick={()=>onMarkDone(project.id,stage.id)}>{stage.status==='done'?'撤销完成':'标记完成'}</button></div>
-          </li>)}</ol>
+          </li>)}</ol>}
         </>}
       </section>
     </div>

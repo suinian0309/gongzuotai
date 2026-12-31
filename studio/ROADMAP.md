@@ -81,3 +81,7 @@
 Windows 免安装入口：`.artifacts/professional-windows-r2/Kejicode Studio.exe`。前一版包留在 `.artifacts/pro-baseline-8b17324`。
 
 可复现脚本 `studio/tests/windows-pro-smoke.cjs`，依赖 Playwright Core（环境变量 STUDIO_PLAYWRIGHT_CORE 指向安装模块目录），通过 STUDIO_ELECTRON 指向 R2 对应 exe（不需要真实 Key）。所有测试 profile 及截图在 .artifacts。
+
+## 8. P1 第一批实际落地（2026-12-31）
+
+在 ac91f84 基础上新增电商本地Canvas/商品档案、多页图文页面排版/HTML&JSON、公众号Markdown排版/历史版本/HTML&Markdown&JSON、视频分镜列表与时间线/参考图/版本/CSV&JSON。统一项目文档和跨端文件保存入口；完整专注编辑区。实际Windows入口、8个真实导出文件、四项目重启恢复、移动端响应式、52/52定向与TypeScript/Vite/Android/DSH包均验收。完整源码回归1693项，1654通过/18既有失败/21跳过，另外1文件加载失败；与旧基线19标识差集0。详见 [P1_HANDOFF.md](P1_HANDOFF.md)，其中区分未接的漫画、童书、全Host队列与重型视频引擎、真实支付调用和真机验收。本阶段不是原版完整功能终点。

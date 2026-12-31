@@ -39,9 +39,9 @@ public final class StudioActivity extends Activity {
                 Uri u=request.getUrl();
                 if(!u.toString().startsWith(ORIGIN))return null;
                 String path=u.getPath().substring(1);
-                if(path.equals("index.html")||path.matches("assets/[A-Za-z0-9_-]+[.]js")){
+                if(path.equals("index.html")||path.matches("assets/[A-Za-z0-9_-]+[.](js|css)")){
                     try{
-                        return new WebResourceResponse(path.endsWith(".js")?"application/javascript":"text/html","UTF-8",getAssets().open(path));
+                        return new WebResourceResponse(path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":"text/html","UTF-8",getAssets().open(path));
                     }catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",null);}
                 }
                 return new WebResourceResponse("text/plain","UTF-8",null);
@@ -183,6 +183,23 @@ public final class StudioActivity extends Activity {
         return out.toByteArray();
     }
     public final class Bridge {
+        @JavascriptInterface public void saveEditor(String uri,String filename){
+            runOnUiThread(()->{
+                if(pending!=null || uri==null || filename==null || uri.length()>48*1024*1024)return;
+                if(filename.length()>160 || filename.contains("/") || filename.contains("\\") || filename.matches(".*[\\p{Cntrl}].*")){message("文件名无效");return;}
+                int comma=uri.indexOf(',');
+                if(comma<0 || !uri.startsWith("data:") || !uri.substring(0,comma).endsWith(";base64")){message("文件格式无效");return;}
+                String mime=uri.substring(5,comma).split(";")[0];
+                if(!java.util.Arrays.asList("image/png","image/jpeg","image/webp","application/json","text/html","text/plain","text/markdown","text/csv","application/zip").contains(mime)){message("不支持此导出格式");return;}
+                pending=uri.substring(comma+1);
+                android.content.Intent picker=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+                picker.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                picker.setType(mime);
+                picker.putExtra(android.content.Intent.EXTRA_TITLE,filename);
+                try{startActivityForResult(picker,44);}
+                catch(android.content.ActivityNotFoundException e){pending=null;message("请安装系统文件管理器");}
+            });
+        }
         @JavascriptInterface public void save(String uri){
             runOnUiThread(()->{
                 if(pending!=null || uri==null || uri.length()>48*1024*1024)return;

@@ -1,0 +1,7 @@
+import {describe,it,expect} from 'vitest'
+import {loadEcomDocument,newEcomDocument,makeLayer,reorderLayer,layerBounds,isLocalPhoto} from './ecomModel'
+describe('local ecommerce editor',()=>{
+ it('creates portable independent documents and preserves typed product fields',()=>{const d=newEcomDocument();d.products[0].sku='SKU-100';d.products[0].name='测试商品';d.layers[0].x=25;const restored=loadEcomDocument(JSON.parse(JSON.stringify(d)));expect(restored.products[0].sku).toBe('SKU-100');expect(restored.productId).toBe(d.productId);expect(restored.layers[0].x).toBe(25);expect(newEcomDocument().productId).not.toBe(d.productId)})
+ it('does not fetch remote or active image types and clamps malformed geometry',()=>{expect(isLocalPhoto('https://test.example/image.png')).toBe(false);expect(isLocalPhoto('data:image/svg+xml;base64,AAAA')).toBe(false);expect(isLocalPhoto('data:image/png;base64,AAAA')).toBe(true);const d=loadEcomDocument({products:[{photo:'https://test.example/image.png'}],layers:[{x:-99,y:123,w:0,h:1000,opacity:3,fontSize:2,color:'javascript:1'}]});expect(d.products[0].photo).toBe('');expect(d.layers[0]).toMatchObject({x:0,y:100,w:1,h:100,opacity:1,fontSize:12,color:'#ffffff'})})
+ it('reorders layers without mutating source and computes geometry',()=>{const a=makeLayer('text'),b=makeLayer('rect');const old=[a,b];expect(reorderLayer(old,a.id,1)).toEqual([b,a]);expect(old).toEqual([a,b]);expect(layerBounds({...a,x:25,y:50,w:50,h:10},1080,1000)).toEqual({x:270,y:500,w:540,h:100})})
+})

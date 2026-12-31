@@ -20,11 +20,11 @@
 .pa-root.ks .ks-hero small{letter-spacing:3px;color:white}
 .pa-root.ks h1{font-size:clamp(27px,3.5cqw,60px);color:white;margin:14px 0 24px;line-height:1.25}
 .pa-root.ks .ks-hero>div button{background:white;color:#182039;border-radius:30px;padding-inline:22px}
-.pa-root.ks aside{display:flex;position:absolute;right:4%;bottom:5%}
-.pa-root.ks aside button{padding:5px;background:transparent}
-.pa-root.ks aside button.sel{background:transparent}
-.pa-root.ks aside button:after{content:'';width:22px;height:4px;background:#ffffff70}
-.pa-root.ks aside .sel:after{background:white;width:36px}
+.pa-root.ks .ks-hero aside{display:flex;position:absolute;right:4%;bottom:5%}
+.pa-root.ks .ks-hero aside button{padding:5px;background:transparent}
+.pa-root.ks .ks-hero aside button.sel{background:transparent}
+.pa-root.ks .ks-hero aside button:after{content:'';width:22px;height:4px;background:#ffffff70}
+.pa-root.ks .ks-hero aside .sel:after{background:white;width:36px}
 .pa-root.ks .ks-tools{margin:23px 0 35px}
 .pa-root.ks .ks-tools button{flex:1;background:var(--panel);font-weight:600;min-height:81px}
 .pa-root.ks .ks-tools svg{width:28px;height:28px;color:#4167ff}
@@ -239,3 +239,32 @@
 .pa-root.ks.ks-pro .ks-gallery .ks-gallery-card-main small{display:block;font-size:10px;line-height:1.5;white-space:normal;word-break:normal;overflow-wrap:anywhere}
 .pa-root.ks.ks-pro .ks-gallery .ks-gallery-card-main>div{font-size:12px;color:var(--muted);min-height:48px}
 @container studio (max-width:760px){.pa-root.ks.ks-pro .ks-gallery{padding:14px}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-filters{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-filters>label:first-child{grid-column:1/-1}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-filters label{min-width:0}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-cards{grid-template-columns:repeat(2,minmax(0,1fr))!important}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-card-main{min-height:115px;padding:5px!important}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-card-main strong{font-size:13px}.pa-root.ks.ks-pro .ks-gallery .ks-gallery-card-main>div{font-size:11px}}
+
+.ks-editor-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0 16px}
+.ks-editor-tabs button{border:1px solid var(--ks-border,#d4d9e1);border-radius:9px;padding:9px 18px;font-weight:600;background:transparent;cursor:pointer}
+.ks-editor-tabs button[aria-pressed=true]{background:#3565df;color:#fff;border-color:#3565df}
+.ks-project-detail{min-width:0}
+@media(max-width:620px){.ks-editor-tabs button{flex:1}.ks-project-detail{overflow-wrap:anywhere}}
+/* The legacy hero's absolutely-positioned pager must never style editor panels.
+   The workspace owns its internal controls and uses local layout widths. */
+.pa-root.ks.ks-pro .ks-project-detail :is(.ec-editor,.ks-graphic-editor,.ks-article-editor,.ks-sb) header{padding:0 0 12px;border-bottom:1px solid var(--line)}
+.pa-root.ks.ks-pro .ec-editor{container-type:inline-size}
+.pa-root.ks.ks-pro .ec-modes button{display:block;text-align:left;padding:9px;min-height:60px;white-space:normal}
+.pa-root.ks.ks-pro .ec-modes strong,.pa-root.ks.ks-pro .ec-modes small{display:block}
+.pa-root.ks.ks-pro .ec-panel{position:static;display:block}
+.pa-root.ks.ks-pro .ec-body{grid-template-columns:minmax(150px,0.9fr) minmax(210px,1.3fr) minmax(150px,0.85fr)}
+.pa-root.ks.ks-pro .ec-editor .ec-heading>button{background:#3367c9;color:#fff;padding:12px 18px;border-color:#3367c9}
+.pa-root.ks.ks-pro .ec-editor button{border:1px solid var(--line);border-radius:7px}
+.pa-root.ks.ks-pro .ec-editor :is(input,textarea,select){padding:8px;font-size:13px}
+.pa-root.ks.ks-pro .ec-editor textarea{height:auto;min-height:68px}
+@container (width<710px){.pa-root.ks.ks-pro .ec-body{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pa-root.ks.ks-pro .ec-body>aside:last-child{grid-column:1/-1}.pa-root.ks.ks-pro .ec-modes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (width<460px){.pa-root.ks.ks-pro .ec-body{grid-template-columns:minmax(0,1fr)}.pa-root.ks.ks-pro .ec-body>*{grid-column:1/-1}.pa-root.ks.ks-pro .ec-board{grid-row:1}.pa-root.ks.ks-pro .ec-body>aside:first-child{grid-row:2}.pa-root.ks.ks-pro .ec-body>aside:last-child{grid-row:3}.pa-root.ks.ks-pro .ec-modes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Dedicated editor content without the nested project-list sidebar. */
+.pa-root.ks.ks-pro .ks-project-layout.ks-editor-layout{display:block}
+.pa-root.ks.ks-pro .ks-editor-layout>.ks-project-sidebar,.pa-root.ks.ks-pro .ks-editor-layout .ks-project-note,.pa-root.ks.ks-pro .ks-editor-layout .ks-project-progress{display:none}
+.pa-root.ks.ks-pro .ks-editor-layout>.ks-project-detail{border:none;background:transparent;padding:0}
+.pa-root.ks.ks-pro .ks-editor-layout .ks-project-summary{margin-bottom:6px}
+.pa-root.ks.ks-pro .ks-editor-tabs button[aria-pressed=true]{background:#3565df;color:#fff;border-color:#3565df}
+.pa-root.ks.ks-pro .ks-sb :is(.ks-sb-actions,.ks-sb-timeline-track,.ks-sb-list) button{border:1px solid var(--line);border-radius:7px}
+.pa-root.ks.ks-pro .ks-sb .ks-sb-timeline-track button.is-selected{background:#315bd6;color:white}
+.pa-root.ks.ks-pro .ks-sb textarea{height:auto;min-height:64px}
