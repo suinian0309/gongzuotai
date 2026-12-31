@@ -1,3 +1,4 @@
+import {safeEditorRaster} from '../editorRaster'
 // Original Markdown toolbar commands are reused under the repository MIT license.
 export type ArticleTheme = 'clean' | 'paper' | 'ocean' | 'ink'
 export interface ArticleText {
@@ -5,7 +6,7 @@ export interface ArticleText {
   theme:ArticleTheme; fontSize:number; lineHeight:number; align:'left'|'justify'
 }
 export interface ArticleVersion { id:string; date:string; text:ArticleText }
-export interface ArticleDraft extends ArticleText { versions:ArticleVersion[]; updatedAt:string }
+export interface ArticleDraft extends ArticleText { cover?:string; versions:ArticleVersion[]; updatedAt:string }
 export const articleThemes = {
   clean:{label:'清新商务',accent:'#176b63',light:'#edf8f5',text:'#202b30',font:'Arial,Microsoft YaHei,sans-serif'},
   paper:{label:'古典书卷',accent:'#8c5a2b',light:'#f7efe4',text:'#3a2a1a',font:'SimSun,Songti SC,serif'},
@@ -22,7 +23,7 @@ export function normalizeArticleText(value:unknown):ArticleText{
 export function normalizeArticleDraft(value:unknown):ArticleDraft{
   const v=value&&typeof value==='object'?value as Record<string,unknown>:{}
   const versions:Array<ArticleVersion>=Array.isArray(v.versions)?v.versions.filter(item=>item&&typeof item==='object'&&typeof item.id==='string'&&typeof item.date==='string'&&item.text&&typeof item.text==='object').slice(0,12).map(item=>({id:trim(item.id,100),date:trim(item.date,80),text:normalizeArticleText(item.text)})):[]
-  return {...normalizeArticleText(v),updatedAt:trim(v.updatedAt,80),versions}
+  return {...normalizeArticleText(v),...(safeEditorRaster(v.cover)?{cover:v.cover}:{}),updatedAt:trim(v.updatedAt,80),versions}
 }
 export function createArticleVersion(draft:ArticleDraft,id:string,date:string):ArticleDraft{
   return {...draft,updatedAt:date,versions:[{id,date,text:normalizeArticleText(draft)},...draft.versions].slice(0,12)}
@@ -69,21 +70,22 @@ export function renderArticleBody(value:string,theme:ArticleTheme,align:ArticleT
   if(code!==null)out.push('<pre style="white-space:pre-wrap;background:'+p.light+';padding:12px;"><code>'+escapeArticleHtml(code.join('\n'))+'</code></pre>')
   return out.join('\n')
 }
-export function renderArticleFragment(value:ArticleText):string{
+export function renderArticleFragment(value:ArticleText & {cover?:string}):string{
   const v=normalizeArticleText(value),p=articleThemes[v.theme]
   return '<section style="box-sizing:border-box;max-width:760px;margin:0 auto;padding:24px 16px;background:#fff;color:'+p.text+';word-break:break-word;overflow-wrap:anywhere;font-family:'+p.font+';font-size:'+v.fontSize+'px;line-height:'+v.lineHeight+';">'+
     (v.eyebrow?'<p style="color:'+p.accent+';font-size:13px;letter-spacing:2px;margin:0 0 10px;">'+escapeArticleHtml(v.eyebrow)+'</p>':'')+
     '<h1 style="font-size:27px;line-height:1.4;color:'+p.text+';margin:0 0 12px;font-weight:700;">'+escapeArticleHtml(v.title||'未命名文章')+'</h1>'+
     (v.author?'<p style="font-size:13px;color:#717780;margin:0 0 14px;">'+escapeArticleHtml(v.author)+'</p>':'')+
     '<div style="height:3px;width:48px;background:'+p.accent+';margin:16px 0 22px;"></div>'+
+    (safeEditorRaster(value.cover)?'<img alt="文章封面" style="display:block;width:100%;margin-bottom:20px" src="'+value.cover+'">':'')+
     renderArticleBody(v.content,v.theme,v.align)+
     (v.footer?'<p style="color:'+p.accent+';font-size:13px;margin:30px 0 0;padding-top:12px;border-top:1px solid #e2e6e9;text-align:center;">'+escapeArticleHtml(v.footer)+'</p>':'')+'</section>'
 }
-export function exportArticleHtml(value:ArticleText):string{
+export function exportArticleHtml(value:ArticleText & {cover?:string}):string{
   const v=normalizeArticleText(value)
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeArticleHtml(v.title||'未命名文章')+'</title></head><body style="margin:0;background:#fff;">'+renderArticleFragment(v)+'</body></html>'
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeArticleHtml(v.title||'未命名文章')+'</title></head><body style="margin:0;background:#fff;">'+renderArticleFragment(value)+'</body></html>'
 }
-export function exportArticleMarkdown(value:ArticleText):string {
+export function exportArticleMarkdown(value:ArticleText & {cover?:string}):string {
   const v=normalizeArticleText(value)
-  return [v.eyebrow,v.title?'# '+v.title:'',v.author,v.content,v.footer].filter(Boolean).join('\n\n')
+  return [v.eyebrow,v.title?'# '+v.title:'',v.author,safeEditorRaster(value.cover)?'![文章封面]('+value.cover+')':'',v.content,v.footer].filter(Boolean).join('\n\n')
 }

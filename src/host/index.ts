@@ -1478,6 +1478,16 @@ export async function apply(ctx: Context, config: Config = {}) {
 
     // The new workspace and account bridge are optional. Never disturb the original workshop on failure.
     let studioWorkspace:StudioWorkspaceRepository|undefined
+    if(!trust){
+      // This host cannot authenticate workspace access. Only advertise the
+      // absence of the feature. Never expose SQLite or register a write route.
+      disposers.push(webServer.register({
+        kind:'exact',path:'/api/paipiange.studio.workspace',
+        async handler(_req,res){
+          await sendWebResponse(res,Response.json({code:'STUDIO_DEVICE_ONLY',error:'当前宿主仅支持浏览器本地存储'},{status:501,headers:{'Cache-Control':'no-store'}}))
+        },
+      }))
+    }
     if(trust)try{studioWorkspace=new StudioWorkspaceRepository(storage.db)}catch{/* client preserves a local recovery copy */}
     try{
       disposers.push(registerStudioAccountHost({register:(path,handler)=>webServer.register({kind:'exact',path,handler}),localOrigin:config.studioAccountLocalOrigin,isAuthorizedLocalClient:trust?req=>trust(req)===undefined:undefined}))

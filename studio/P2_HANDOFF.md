@@ -37,3 +37,11 @@
 - **DSH 账户：** 接入本地 Host 原生授权服务，明确配置 studioAccountLocalOrigin 为实际经验证的本机 Harness origin（如 http://127.0.0.1:端口；不能照抄未知端口），须原 Host connection trust 成功、socket peer/local loopback、Host/Origin严格一致且无转发头。无配置、无trust、远程访问一律禁用。授权链接固定B https://test.kejicode.cn/app-oauth/authorize，用户显式点击系统浏览器，PKCE及随机state、本地回调48151；profile/usage与登出，不回传token或持久化、不调用付费模型。当前B站点候选仍待部署/注册/验收。
 - **Android：** 候选站点 native public-client 合同仅支持桌面 loopback，Android 未登记已验证 HTTPS App Link，维持明示禁用，保留 API Key 模式、无 WebView 注入/内置密钥或伪造回调。新增平台能力模型和 ANDROID_OAUTH.md，说明另建 native client、实际签名域名验证、系统浏览器与原生会话的合法前提。
 - **下一步仍待开发：** Windows独立端的完整Host/SQLite运行时、与原版项目和资产目录的双向迁移/统一任务服务（不破坏旧数据）、统一自动排产/多素材管理、Muse及其余原版工具；Android真实App Link合同；DSH/Windows/Android实际运行与B只读联调，以及视频模拟/真实请求边界验收。本次只开发、最低编译，不执行B站点、真实账号、付费生成、全面打包或三端运行。
+## 2026-12-31 续接与实测（基于 c17a301）
+
+- 公众号专业编辑器接入正文、封面队列与本地选图，回填前核对项目、槽位、正文及旧图指纹。覆盖正文前自动保存文字历史，封面独立于文字版本，支持预览及 HTML、Markdown、草稿 JSON 导出。封面提示取正文前 1800 字，超过队列上限的全文不截断提交。已变化的目标跳过或仅归档，正文变化后需要重新准备封面。
+- Windows 隔离配置运行独立包。用本地合成模型响应验证正文、封面、素材复用入口、两张自由批次、重启后四条归档和不自动重发。复测入口为 studio/tests/windows-p2-smoke.cjs，需指定 STUDIO_ELECTRON 和 STUDIO_PLAYWRIGHT_CORE。
+- 真实 DSH 隔离配置运行打包插件。此宿主缺少 connection.requestRejection，原工作区 GET 返回 404。新增只报告能力缺失的 501 响应，客户端仅在明确收到 STUDIO_DEVICE_ONLY 时使用当前浏览器 IndexedDB，每次打开需手动启用本机队列。普通异常或冲突仍暂停派发。实际验证素材入口、合成正文回填及刷新后恢复。此宿主未开放账户或共享 SQLite。支持信任校验的 Host 存储采用仓库测试验证。
+- Android 15 模拟器安装调试 APK，冷启动、两行批量草稿、系统文件选择器导入 PNG 设为参考图。未执行模型请求，未真机验证，专用 OAuth 尚待站点与签名 App Link 登记。
+- B 隔离环境联调使用一次性测试副本将网络请求定向到本机站点代理，保留预期 HTTPS issuer、回调及 PKCE 校验。首次 issuer 为空被拒，站点侧修复后 Windows 与隔离 Edge 完成授权、账户余额、刷新及撤销。常规包不带本机代理，直接 HTTPS 部署尚未验收。未连接生产或付费模型。账户登录只读，生成凭据仍独立。
+- TypeScript、插件体积与资源检查、21 文件 148 项相关测试通过。尚未统一原版项目数据库、后台调度和 Muse 等全部模块，保留旧项目兼容入口。

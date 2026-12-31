@@ -44,5 +44,5 @@ export function AccountPanel({disabled,dsh}:{disabled?:boolean;dsh?:DshAccountTr
  {dsh&&flow&&safeAuthFlow(flow)&&<p><a href={flow.authorizationUrl} target="_blank" rel="noopener noreferrer">打开 B 站点授权页面（系统浏览器）</a></p>}
  {(!dsh||flow)&&<button disabled={disabled||busy} onClick={()=>void exercise('profile')}>查询当前授权</button>}
  {flow&&<button disabled={disabled||busy} onClick={()=>void exercise('logout')}>取消或退出本次授权</button>}</>}</>:<p>{isAndroid?'Android 尚未登记并验证专属 HTTPS App Link，原生账户登录禁用；保留 API Key。':dsh?'DSH 本机 Origin 尚未配置或 Host 信任检查未通过；账户登录禁用。':'当前平台未提供受信任的原生账户回调。'}</p>}
- {notice&&<p role="status">{notice}</p>}<small>现有 API Key 连接入口保持独立；B公共客户端部署与注册尚待联合验收。无需内置 client secret。</small></section>
+ {notice&&<p role="status">{notice}</p>}<small>现有 API Key 连接入口保持独立；仅连接 B 测试站，实际可用性取决于测试站部署和本机回调。</small></section>
 }

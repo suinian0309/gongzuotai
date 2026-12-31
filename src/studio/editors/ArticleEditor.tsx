@@ -3,7 +3,8 @@ import {applyMarkdownAction,type MarkdownAction} from '../../client/app/markdown
 import {articleThemes,createArticleVersion,exportArticleHtml,exportArticleMarkdown,normalizeArticleDraft,renderArticleFragment,restoreArticleVersion,type ArticleDraft,type ArticleText,type ArticleTheme} from './articleDraft'
 import './articleEditor.css'
 import {downloadEditorFile} from './downloadEditorFile'
-type Props={projectId:string;document:Record<string,unknown>|undefined;onSave:(document:Record<string,unknown>)=>void}
+import {articleTargets,type EditorTarget} from '../editorTargets'
+type Props={onBatch:(targets:EditorTarget[])=>void;onPickMaterial:(target:EditorTarget)=>void;projectId:string;document:Record<string,unknown>|undefined;onSave:(document:Record<string,unknown>)=>void}
 const tools:{action:MarkdownAction;label:string;mark:string}[]=[{action:'heading',label:'小标题',mark:'H2'},{action:'bold',label:'加粗',mark:'B'},{action:'italic',label:'斜体',mark:'I'},{action:'quote',label:'引用',mark:'“'},{action:'bullet',label:'项目符号',mark:'•'},{action:'ordered',label:'编号列表',mark:'1.'},{action:'hr',label:'分割线',mark:'—'},{action:'code',label:'代码格式',mark:'</>'}]
 async function articleDownload(name:string,content:string,mime:string){await downloadEditorFile(new Blob([content],{type:mime}),name)}
 function fileName(title:string,extension:string){
@@ -11,7 +12,7 @@ function fileName(title:string,extension:string){
 }
 function timeLabel(value:string){if(!value)return '尚未编辑';const date=new Date(value);return Number.isNaN(date.getTime())?'时间未知':date.toLocaleString('zh-CN')}
 function snapshot(draft:ArticleDraft){return {...draft,kind:'kejicode.article',schemaVersion:1}}
-export default function ArticleEditor({projectId,document,onSave}:Props){
+export default function ArticleEditor({projectId,document,onSave,onBatch,onPickMaterial}:Props){
   const [draft,setDraft]=useState(()=>normalizeArticleDraft(document))
   const [mode,setMode]=useState<'split'|'edit'|'preview'>('split')
   const [width,setWidth]=useState<'phone'|'wide'>('phone')
@@ -57,12 +58,21 @@ export default function ArticleEditor({projectId,document,onSave}:Props){
       commit({...normalizeArticleDraft(parsed),updatedAt:new Date().toISOString()},'已导入本地草稿')
     }catch(error){setMessage('导入失败：'+(error instanceof Error?error.message:'文件格式无效'))}
   }
+  const [body,cover]=articleTargets(draft)
+  const hasTopic=!!(draft.title.trim()||draft.content.trim())
   return <section className="ks-article-editor" aria-label="公众号排版编辑器">
     <div className="ka-header"><div><h3>公众号排版编辑器</h3><p>本地草稿 · 所见即所得 · 无需连接模型即可编辑和导出</p></div>
       <div className="ka-actions"><button type="button" onClick={createVersion}>保存版本</button><button type="button" onClick={()=>void copyArticle()}>复制排版</button><button type="button" className="ka-primary" onClick={()=>exportFile('html')}>导出 HTML</button></div>
     </div>
     <div className="ka-bar"><div className="ka-switch" aria-label="编辑模式">{(['split','edit','preview'] as const).map(m=><button type="button" key={m} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>setMode(m)}>{m==='split'?'分栏预览':m==='edit'?'专注编辑':'仅预览'}</button>)}</div>
       <div className="ka-actions"><label className="ka-import" htmlFor={uid}>导入草稿<input id={uid} type="file" accept=".json,application/json" onChange={e=>{void importDraft(e.target.files?.[0]);e.currentTarget.value=''}}/></label><button type="button" onClick={()=>exportFile('md')}>导出 Markdown</button><button type="button" onClick={()=>exportFile('json')}>导出草稿 JSON</button></div>
+    </div>
+    <div className="ka-actions" style={{flexWrap:'wrap',marginBottom:12}}>
+      <button disabled={!hasTopic||body.prompt.length>32768} onClick={()=>onBatch([body])}>正文加入队列</button>
+      <button disabled={!hasTopic} onClick={()=>onBatch([cover])}>封面加入队列</button>
+      <button onClick={()=>onPickMaterial(cover)}>从素材库选封面</button>
+      {draft.cover&&<button onClick={()=>commit({...draft,cover:undefined,updatedAt:new Date().toISOString()})}>移除封面</button>}
+      <small>{!hasTopic?'先填写标题或正文':body.prompt.length>32768?'正文过长，请缩短后再入队':'正文回填前自动存版 · 封面取前 1800 字作参考'}</small>
     </div>
     <div className={'ka-grid ka-'+mode}>
       {mode!=='preview'&&<div className="ka-input-panel">

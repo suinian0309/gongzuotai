@@ -76,6 +76,8 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const [batchPolling,setBatchPolling]=useState(false)
   const [materialPicking,setMaterialPicking]=useState(false),[editorMaterial,setEditorMaterial]=useState<{projectId:string;target:BatchDraftItem}>(),[editorReload,setEditorReload]=useState(0)
   const queueRef=useRef<BatchQueue>([]),pauseBatch=useRef(false)
+  const deviceOnly=useRef(false)
+  const [deviceApproved,approveDevice]=useState(false)
   const hostRevision=useRef(0),hostBlocked=useRef(false),hostWriting=useRef<Promise<void>>(Promise.resolve())
   const live=useRef({works,projects,logs,task});live.current={works,projects,logs,task}
   const locked=useRef(false); const fileInput=useRef<HTMLInputElement>(null)
@@ -89,7 +91,12 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         hostRevision.current=host.revision
         // First use copies the original browser project into an empty Host only. It never overwrites a nonempty Host.
         return host.revision===0?await loadWorkspace():normalizeWorkspace(host.workspace)
-      }catch{
+      }catch(error){
+        if(!alive)throw error
+        if(error instanceof Error&&'code' in error&&error.code==='STUDIO_DEVICE_ONLY'&&'status' in error&&error.status===501){
+          deviceOnly.current=true
+          return loadWorkspace()
+        }
         hostBlocked.current=true
         if(alive)setStorageWarning('Host工作区不可用。已保留浏览器/恢复副本，批量收费请求暂停；请另行核对Host连接。')
         const recovery=await loadWorkspace('host-recovery')
@@ -102,10 +109,10 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     return ()=>{alive=false}
   },[])
   useEffect(()=>{
-    if(loaded&&storageReady)persistWorkspace({...live.current,batchQueue:queueRef.current}).catch(()=>setStorageWarning('本地保存失败，请及时导出重要作品；已有作品不会被清空。'))
+    if(loaded&&storageReady)persistWorkspace({...live.current,batchQueue:queueRef.current}).catch(()=>setStorageWarning(hostBlocked.current?'Host 工作区不可用或版本冲突，已暂停批量请求。请核对 Host 版本并在设置中检查恢复副本。':'本地保存失败，请及时导出重要作品；已有作品不会被清空。'))
   },[works,task,projects,logs,batchQueue,loaded,storageReady])
   function persistWorkspace(value:Workspace):Promise<void>{
-    if(!workspaceHost)return saveWorkspace(value)
+    if(!workspaceHost||deviceOnly.current)return saveWorkspace(value)
     const snapshot=normalizeWorkspace(value)
     const operation=hostWriting.current.catch(()=>{}).then(async()=>{
       if(hostBlocked.current){await saveWorkspace(snapshot,'host-recovery');throw Error('Host工作区未就绪')}
@@ -246,9 +253,9 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   }
   function allTargets(p:StudioProject){return p.type==='ecom'?listEcomTargets(p):p.type==='video'?listStoryboardTargets(p):listEditorTargets(p)}
   function stageFor(p:StudioProject){return ({comic:'panel',storybook:'illustration',graphic:'page',ecom:'hero',video:'clip'} as Record<string,string>)[p.type]}
-  function prepareProjectBatch(projectId:string,targets:readonly {slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string;kind?:'video'}[]){
+  function prepareProjectBatch(projectId:string,targets:readonly {slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string;kind?:'video'|'chat'}[]){
     const p=projectOf(projectId);if(!p)return
-    setBatchDraft(targets.map(t=>({...t,projectId,stageId:stageFor(p),kind:t.kind==='video'?'video' as const:'image' as const})));open(7)
+    setBatchDraft(targets.map(t=>({...t,projectId,stageId:p.type==='gzh'?(t.kind==='chat'?'article':'cover'):stageFor(p),kind:t.kind??'image' as const})));open(7)
   }
   function prepareEditorMaterial(projectId:string,target:{slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string}){
     setEditorMaterial({projectId,target:{...target,projectId,kind:'image'}})
@@ -257,7 +264,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     const slotId=target.slotId,slotKind=target.slotKind,fingerprint='slotFingerprint' in target?target.slotFingerprint:'fingerprint' in target?target.fingerprint:undefined
     if(!slotId||!slotKind||!fingerprint||!materialSource(source))return p
     if(p.type==='ecom'&&slotKind==='ecom-variant')return applyEcomResult(p,{slotId,slotKind,fingerprint},source)
-    if(slotKind!=='book-panel'&&slotKind!=='graphic-page')return p
+    if(slotKind!=='article-cover'&&slotKind!=='book-panel'&&slotKind!=='graphic-page')return p
     return applyEditorResult(p,{slotId,slotKind,fingerprint},source)
   }
   async function useEditorMaterial(w:Work){
@@ -282,13 +289,14 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     }catch(e){say(e instanceof Error?e.message:'未能加入队列')}
   }
   async function runBatchQueue(){
+    if(deviceOnly.current&&!deviceApproved){say('请先确认使用当前浏览器的本地队列');return}
     if(locked.current||!loaded||!storageReady||hostBlocked.current||!key||!models.length||!getNextBatchJob(queueRef.current)){say('请先连接模型并确认本地存储可用');return}
     const pending=queueRef.current.filter(j=>j.status==='queued')
     if(!window.confirm('即将顺序提交最多 '+pending.length+' 项请求，实际调用可能产生费用。任务不会自动重试，确认启动？'))return
     locked.current=true;pauseBatch.current=false;setBatchRunning(true);wait(true);say('')
     const persist=()=>persistWorkspace({...live.current,batchQueue:queueRef.current})
     try{
-      while(!pauseBatch.current){
+      while(!pauseBatch.current&&!hostBlocked.current){
         const job=getNextBatchJob(queueRef.current);if(!job)break
         if(live.current.works.length>=maxWorks){say('素材库容量已满，队列已暂停');break}
         if(!models.includes(job.model)){say('有任务模型不再授权或类型尚不支持批量运行，请核对队列');break}
@@ -327,19 +335,23 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
           const link=target?.stageId?{projectId:target.projectId,stageId:target.stageId}:undefined
           const work:Work={id:workID(),createdAt:Date.now(),kind:job.kind==='chat'?3:1,prompt:job.prompt,source:job.kind==='chat'?source:safeMedia(source,1),...(link?{link}:{})}
           if(!validWork(work))throw Error('返回作品超出本地容量或不支持的格式，先核对请求状态')
-          const fillSource=target?.slotKind&&target.slotKind!=='ecom-variant'?await fitEditorMaterial(work.source):work.source
+          const fillSource=job.kind==='image'&&target?.slotKind&&target.slotKind!=='ecom-variant'?await fitEditorMaterial(work.source):work.source
           let filled=false
           const nextProjects=live.current.projects.map(p=>{
             if(!target||p.id!==target.projectId)return p
-            let next=fillSource?applySlot(p,target,fillSource):p;filled=next!==p
+            let next=job.kind==='chat'&&target.slotKind==='article-body'&&target.slotId&&target.slotFingerprint
+              ?applyEditorResult(p,{slotId:target.slotId,slotKind:'article-body',fingerprint:target.slotFingerprint},work.source)
+              :job.kind==='image'&&fillSource?applySlot(p,target,fillSource):p
+            filled=next!==p
             const stage=next.stages.find(s=>s.id===target.stageId)
             if(stage)next=updateProjectStage(next,stage.id,{workIds:[...new Set([...stage.workIds,work.id])]})
             return next
           })
           const nextWorks=[work,...live.current.works]
           live.current={...live.current,works:nextWorks,projects:nextProjects}
+          if(filled)setEditorReload(n=>n+1)
           save(nextWorks);setProjects(nextProjects);changeQueue(settleBatchJob(queueRef.current,job.id,{workId:work.id},attempt))
-          await persist();say(filled?'已归档并自动回填编辑器':'已归档到素材库；远程或不适配的结果需由用户选择后手动回填')
+          await persist();say(filled?'已归档并自动回填编辑器':'已归档到素材库，未覆盖编辑器内容')
         }catch(e){
           changeQueue(interruptBatchJob(queueRef.current,job.id,e instanceof Error?e.message:'请求结果未知，请核对后再试',attempt))
           await persist().catch(()=>{})
@@ -366,6 +378,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     const current=queueRef.current.find(j=>j.id===job.id);if(!current||current.status!=='waiting'&&current.status!=='running')return
     const nextQueue=current.remoteId?settleBatchVideo(queueRef.current,current.id,current.remoteId,{workId:work.id}):settleBatchJob(queueRef.current,current.id,{workId:work.id},current.attempt)
     if(nextQueue===queueRef.current)throw Error('视频状态尚未确认完成')
+    if(filled)setEditorReload(n=>n+1)
     live.current={...live.current,works:nextWorks,projects};save(nextWorks);setProjects(projects);changeQueue(nextQueue)
     await persistWorkspace({...live.current,batchQueue:queueRef.current})
     say(filled?'视频已归档到目标分镜':'视频结果已归档到作品库，原槽位缺失或发生修改未覆盖')
@@ -388,7 +401,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     }
   }
   async function queryBatchVideos(){
-    if(locked.current||!key||!loaded||hostBlocked.current)return
+    if(locked.current||!key||!loaded||hostBlocked.current||(deviceOnly.current&&!deviceApproved))return
     const jobs=queueRef.current.filter(j=>j.status==='waiting'&&j.kind==='video'&&j.remoteId)
     if(!jobs.length){setBatchPolling(false);return}
     locked.current=true;wait(true)
@@ -401,10 +414,10 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     }finally{locked.current=false;wait(false)}
   }
   useEffect(()=>{
-    if(!batchPolling||!loaded||!key||busy||hostBlocked.current||!batchQueue.some(j=>j.status==='waiting'))return
+    if((deviceOnly.current&&!deviceApproved)||!batchPolling||!loaded||!key||busy||hostBlocked.current||!batchQueue.some(j=>j.status==='waiting'))return
     const timer=setTimeout(()=>void queryBatchVideos(),8000)
     return ()=>clearTimeout(timer)
-  },[batchPolling,batchQueue,busy,key,loaded])
+  },[batchPolling,batchQueue,busy,key,loaded,deviceApproved])
   function navItem(i:number,label=titles[i]){
     const Icon=icons[i]
     return <button disabled={busy} key={i} className={!gallery&&page===i?'sel':''} onClick={()=>open(i)}><Icon size={20}/><span>{label}</span></button>
@@ -486,6 +499,10 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         </nav><div className="ks-sidebar-foot"><span className="ks-dot"/> 本地工作空间<small>作品和项目保存在当前设备</small></div>
       </aside>
       <div className="ks-content">
+    {deviceOnly.current&&<div className="ks-context" role="status">
+      <span>{deviceApproved?'本机队列 · 仅保存在当前浏览器':'此 DSH 版本不支持 Host 工作区。项目保存在当前浏览器，切换地址或清理数据前请先导出。'}</span>
+      {!deviceApproved&&<button disabled={!storageReady||busy} onClick={()=>approveDevice(true)}>使用本机队列</button>}
+    </div>}
     {storageWarning&&<div role="status">{storageWarning}</div>}
     {notice&&<div role="status">{notice}</div>}
     <main key={gallery?'gallery':page}>
@@ -527,7 +544,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       {history.map(l=><div className="ks-log-row" key={l.id}><span className={'ks-tag '+l.status}>{statusLabels[l.status]}</span><div><b>{l.prompt.slice(0,80)}</b><small>{titles[l.kind]} · {l.model} · {when(l.createdAt)}{l.link?' · '+(projectOf(l.link.projectId)?.title||'已删除项目'):''}</small>{l.message&&<p>{l.message}</p>}</div>{l.workId&&works.some(w=>w.id===l.workId)&&<button onClick={()=>openWork(works.find(w=>w.id===l.workId)!)}>结果 <ArrowRight/></button>}</div>)}</div>}
     {page===5&&<div className="ks-manager ks-settings"><button disabled={busy} onClick={()=>open(back,true)}><ArrowLeft/>返回</button><div className="ks-section-head"><div><small>CONNECTION & MODELS</small><h2>连接 Kejicode</h2><p>统一网关 · 模型分类 · 会话密钥</p></div></div>
       <AccountPanel disabled={busy} dsh={accountHost}/>
-      {workspaceHost&&<section className="ks-settings-panel"><h3>Host 工作区存储</h3><p>{hostBlocked.current?'Host 版本冲突或不可用；批量收费请求暂停，仍保留独立浏览器恢复副本。':'现有认证 Host 的版本化 SQLite 存储。浏览器旧工作区保留。'}</p><button disabled={busy} onClick={()=>void loadWorkspace('host-recovery').then(w=>downloadEditorFile(new Blob([JSON.stringify(w)],{type:'application/json'}),'KejicodeStudio-host-recovery.json')).catch(()=>say('无法导出恢复副本'))}>导出本地 Host 恢复副本 JSON</button><small>该副本只供人工核对和恢复，不自动覆盖 Host 数据。</small></section>}
+      {workspaceHost&&!deviceOnly.current&&<section className="ks-settings-panel"><h3>Host 工作区存储</h3><p>{hostBlocked.current?'Host 版本冲突或不可用；批量收费请求暂停，仍保留独立浏览器恢复副本。':'现有认证 Host 的版本化 SQLite 存储。浏览器旧工作区保留。'}</p><button disabled={busy} onClick={()=>void loadWorkspace('host-recovery').then(w=>downloadEditorFile(new Blob([JSON.stringify(w)],{type:'application/json'}),'KejicodeStudio-host-recovery.json')).catch(()=>say('无法导出恢复副本'))}>导出本地 Host 恢复副本 JSON</button><small>该副本只供人工核对和恢复，不自动覆盖 Host 数据。</small></section>}
       <div className="ks-settings-panel"><b>网关接入</b><p>{endpoint||'构建未设置网关地址'}</p>
       <label>API Key<input type="password" disabled={busy} autoComplete="off" value={key} onChange={e=>{setKey(e.target.value.trim());setModels([]);choose({});setTracking(false);say('')}}/></label>
       {key&&<button disabled={busy} onClick={()=>{setKey('');choose({});setTracking(false);setModels([]);say('已清除会话密钥')}}>清除密钥</button>}

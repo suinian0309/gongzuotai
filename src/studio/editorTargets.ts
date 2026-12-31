@@ -1,8 +1,11 @@
-import {allowedGraphicImage,normalizeGraphicDocument,type GraphicDocument,type GraphicPage} from './editors/graphicDocument'
+import {safeEditorRaster} from './editorRaster'
+export {safeEditorRaster} from './editorRaster'
+import {normalizeArticleDraft,createArticleVersion,type ArticleDraft} from './editors/articleDraft'
+import {normalizeGraphicDocument,type GraphicDocument,type GraphicPage} from './editors/graphicDocument'
 import {readBook,scenePrompt,type Book,type Panel} from './editors/book'
 import {updateProjectDocument,type StudioProject} from './workflows'
 
-export type EditorTarget={slotId:string;slotKind:'book-panel'|'graphic-page';prompt:string;label:string;reference?:string;fingerprint:string;hasImage:boolean}
+export type EditorTarget={slotId:string;slotKind:'book-panel'|'graphic-page'|'article-body'|'article-cover';kind?:'chat';prompt:string;label:string;reference?:string;fingerprint:string;hasImage:boolean}
 export type EditorResultTarget=Pick<EditorTarget,'slotId'|'slotKind'|'fingerprint'>
 
 // Content fingerprints deliberately omit positions so moving a page or panel
@@ -18,21 +21,6 @@ function fingerprint(parts:unknown[]):string{
   }
   return raw.length.toString(36)+'-'+(a>>>0).toString(16)+'-'+(b>>>0).toString(16)
 }
-// Accept local raster data only. A URL is never fetched and SVG never enters
-// project markup. Verify the actual magic bytes as well as the declaration.
-export function safeEditorRaster(source:unknown):source is string {
-  if(!allowedGraphicImage(source))return false
-  const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(source)
-  if(!match||match[2]!.length%4!==0)return false
-  try{
-    const prefix=atob(match[2]!.slice(0,16))
-    const bytes=Array.from(prefix,c=>c.charCodeAt(0))
-    if(match[1]==='png')return bytes.length>=8&&[137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n)
-    if(match[1]==='jpeg')return bytes[0]===255&&bytes[1]===216&&bytes[2]===255
-    return prefix.slice(0,4)==='RIFF'&&prefix.slice(8,12)==='WEBP'
-  }catch{return false}
-}
-
 function panelFingerprint(book:Book,frame:Panel,caption:string){
   const character=book.characters.find(c=>c.id===frame.character)
   return fingerprint([book.comic,book.title,frame.scene,frame.speech,caption,frame.character,character?.name,character?.description,character?.portrait,frame.image])
@@ -54,12 +42,33 @@ export function graphicEditorTargets(doc:GraphicDocument,includeEmpty=false):Edi
     return [{slotId:page.id,slotKind:'graphic-page' as const,prompt,label:'第 '+(index+1)+' 页 · '+(page.title||'未命名'),fingerprint:graphicFingerprint(doc,page),hasImage:!!page.image}]
   })
 }
+export function articleTargets(draft:ArticleDraft):[EditorTarget,EditorTarget]{
+  const {title,content,cover,theme}=draft
+  return [
+    {slotId:'body',slotKind:'article-body',kind:'chat',label:'公众号 · 正文（自动保存旧版）',hasImage:false,
+      fingerprint:fingerprint([title,content]),prompt:['根据标题和现有资料写一篇公众号文章。保留引用，不编造事实，只输出 Markdown 正文，不重复标题。',title,content].join('\n')},
+    {slotId:'cover',slotKind:'article-cover',label:'公众号 · 封面',hasImage:!!cover,
+      fingerprint:fingerprint([title,content,theme,cover]),prompt:['为下文设计一张横版公众号封面，突出主题，不添加文字或商标。',title,content.slice(0,1800)].join('\n')},
+  ]
+}
 export function listEditorTargets(project:StudioProject):EditorTarget[]{
+  if(project.type==='gzh')return articleTargets(normalizeArticleDraft(project.document))
   if(project.type==='comic'||project.type==='storybook')return bookEditorTargets(readBook(project.document,project.type==='comic'))
   if(project.type==='graphic')return graphicEditorTargets(normalizeGraphicDocument(project.document))
   return []
 }
 export function applyEditorResult(project:StudioProject,target:EditorResultTarget,source:unknown):StudioProject{
+  if(project.type==='gzh'){
+    const draft=normalizeArticleDraft(project.document)
+    if(!articleTargets(draft).some(t=>t.slotId===target.slotId&&t.slotKind===target.slotKind&&t.fingerprint===target.fingerprint))return project
+    const updatedAt=new Date().toISOString()
+    if(target.slotKind==='article-body'&&typeof source==='string'&&source.trim()&&source.length<=100000){
+      const previous=createArticleVersion(draft,crypto.randomUUID(),updatedAt)
+      return updateProjectDocument(project,{...project.document,...previous,content:source})
+    }
+    if(target.slotKind==='article-cover'&&safeEditorRaster(source))return updateProjectDocument(project,{...project.document,...draft,updatedAt,cover:source})
+    return project
+  }
   if(!safeEditorRaster(source))return project
   if(target.slotKind==='book-panel'&&(project.type==='comic'||project.type==='storybook')){
     const doc=readBook(project.document,project.type==='comic')
