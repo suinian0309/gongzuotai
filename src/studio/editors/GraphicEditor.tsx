@@ -1,13 +1,14 @@
 import {downloadEditorFile} from './downloadEditorFile'
-import {useEffect,useRef,useState,type CSSProperties} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react'
 import {
   type GraphicDocument,type GraphicPage,type GraphicLayout, normalizeGraphicDocument,makeGraphicPage,
   graphicPageLimit,duplicateGraphicPage,reorderGraphicPages,graphicLayouts,graphicRenderCss,
   graphicPageMarkup,graphicRatio,exportGraphicHtml,graphicFilename,allowedGraphicImage
 } from './graphicDocument'
 import './graphicEditor.css'
+import {graphicEditorTargets,type EditorTarget} from '../editorTargets'
 
-type Props={projectId:string; document:Record<string,unknown>|undefined; onSave:(document:Record<string,unknown>)=>void}
+type Props={projectId:string; document:Record<string,unknown>|undefined; onSave:(document:Record<string,unknown>)=>void;onBatch?:(targets:EditorTarget[])=>void;onPickMaterial?:(target:EditorTarget)=>void}
 const layouts:Record<GraphicLayout,string>={cover:'封面',feature:'图文',quote:'引语',end:'结尾'}
 const themes=[{label:'奶油暖棕',bg:'#f5efe7',fg:'#272520',ac:'#b85448'},{label:'蓝调科技',bg:'#e9f1fa',fg:'#132a41',ac:'#3972b9'},{label:'极简墨绿',bg:'#ecf0e8',fg:'#223d34',ac:'#3b7f69'},{label:'夜色金',bg:'#1e2431',fg:'#f8f3e6',ac:'#d9af6b'},{label:'粉紫',bg:'#f8edf7',fg:'#33283e',ac:'#aa5088'}]
 function download(filename:string,data:string,mime:string){return downloadEditorFile(new Blob([data],{type:mime}),filename).catch(error=>window.alert(error instanceof Error?error.message:String(error)))}
@@ -28,7 +29,7 @@ export async function readGraphicImage(file:File):Promise<string>{
     return data
   }finally{URL.revokeObjectURL(url)}
 }
-function InnerGraphicEditor({projectId,document:initial,onSave}:Props){
+function InnerGraphicEditor({projectId,document:initial,onSave,onBatch,onPickMaterial}:Props){
   const [value,setValue]=useState(()=>normalizeGraphicDocument(initial))
   const [selected,setSelected]=useState(()=>value.pages[0]!.id)
   const [message,setMessage]=useState('')
@@ -36,8 +37,16 @@ function InnerGraphicEditor({projectId,document:initial,onSave}:Props){
   const [busy,setBusy]=useState(false)
   const latest=useRef(value), active=useRef(true)
   useEffect(()=>{active.current=true;return()=>{active.current=false}},[])
+  useLayoutEffect(()=>{
+    if(!initial)return
+    const next=normalizeGraphicDocument(initial)
+    if(JSON.stringify(next)!==JSON.stringify(latest.current)){latest.current=next;setValue(next);if(!next.pages.some(p=>p.id===selected))setSelected(next.pages[0]!.id)}
+  },[initial])
   const page=value.pages.find(p=>p.id===selected)||value.pages[0]!
   const index=value.pages.findIndex(p=>p.id===page.id)
+  const batchCount=value.pages.filter(p=>!p.image&&[p.title,p.subtitle,p.body].some(x=>x.trim())).length
+  const currentTarget=()=>graphicEditorTargets(latest.current,true).find(t=>t.slotId===page.id)
+  function emit(targets:EditorTarget[]){onSave(latest.current);onBatch?.(targets)}
   const commit=(edit:(old:GraphicDocument)=>GraphicDocument)=>{
     const next=edit(latest.current);latest.current=next;setValue(next);onSave(next)
   }
@@ -69,6 +78,7 @@ function InnerGraphicEditor({projectId,document:initial,onSave}:Props){
       <div className="kg-export-actions">
         <button type="button" onClick={()=>{download(graphicFilename(value.title,'html'),exportGraphicHtml(value),'text/html;charset=utf-8');setMessage('已发起 HTML 文件下载。')}} className="kg-primary">导出全部 HTML</button>
         <button type="button" onClick={()=>download(graphicFilename(value.title,'graphic.json'),JSON.stringify(value,null,2),'application/json;charset=utf-8')}>导出项目 JSON</button>
+        {onBatch&&<button type="button" disabled={!batchCount} onClick={()=>emit(graphicEditorTargets(latest.current).filter(t=>!t.hasImage))}>批量生成待补配图 · {batchCount}</button>}
         <label className="kg-file">导入项目<input type="file" accept=".json,application/json" aria-label="导入图文项目" disabled={busy} onChange={e=>{void restore(e.target.files?.[0]);e.currentTarget.value=''}}/></label>
       </div>
     </div>
@@ -97,6 +107,8 @@ function InnerGraphicEditor({projectId,document:initial,onSave}:Props){
         <div className="kg-themes">{themes.map(t=><button type="button" key={t.label} title={t.label} aria-label={t.label} style={{background:t.bg,color:t.fg,borderColor:t.ac}} onClick={()=>update({background:t.bg,foreground:t.fg,accent:t.ac})}>{t.label}</button>)}</div>
         <div className="kg-colors">{(['background','foreground','accent'] as const).map((key,i)=><label key={key}>{['背景','文字','强调'][i]}<input type="color" aria-label={['背景颜色','文字颜色','强调颜色'][i]} value={page[key]} onChange={e=>update({[key]:e.target.value})}/></label>)}</div>
         <label className="kg-file kg-image-file">＋ {page.image?'替换本地配图':'选择本地配图'}<input type="file" aria-label="选择本地配图" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e=>{void pickImage(e.target.files?.[0]);e.currentTarget.value=''}}/></label>
+        {onPickMaterial&&<button type="button" onClick={()=>{const target=currentTarget();if(target){onSave(latest.current);onPickMaterial(target)}}}>从素材库选图</button>}
+        {onBatch&&<button type="button" onClick={()=>{const target=currentTarget();if(target)emit([target])}}>当前页加入生成队列</button>}
         {page.image&&<div className="kg-image-ops"><label>裁切重点<select value={page.imagePosition} aria-label="裁切重点" onChange={e=>update({imagePosition:e.target.value})}><option value="center">居中</option><option value="top">顶部</option><option value="bottom">底部</option><option value="left">左侧</option><option value="right">右侧</option></select></label><button type="button" onClick={()=>update({image:''})}>移除配图</button></div>}
       </aside>
     </div>

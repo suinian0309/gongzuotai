@@ -1,10 +1,18 @@
 import {allowedGraphicImage} from './graphicDocument'
 export type Character={id:string;name:string;description:string;portrait:string}
-export type Panel={image:string;scene:string;speech:string;character:string}
-export type BookPage={caption:string;panels:Panel[]}
+export type Panel={id:string;image:string;scene:string;speech:string;character:string}
+export type BookPage={id:string;caption:string;panels:Panel[]}
 export type Book={title:string;author:string;characters:Character[];pages:BookPage[];comic:boolean}
-export const panel=():Panel=>({image:'',scene:'',speech:'',character:''})
-export const blankPage=():BookPage=>({caption:'',panels:[panel()]})
+const uid=():string=>globalThis.crypto?.randomUUID?.()??('book-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2))
+export const panel=(id=uid()):Panel=>({id,image:'',scene:'',speech:'',character:''})
+export const blankPage=(id=uid(),panelId=uid()):BookPage=>({id,caption:'',panels:[panel(panelId)]})
+const safeSlotId=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v)
+function slotId(raw:unknown,fallback:string,used:Set<string>,reserved:Set<string>){
+  if(safeSlotId(raw)&&!used.has(raw)){used.add(raw);return raw}
+  let id=fallback,i=0
+  while(used.has(id)||reserved.has(id))id=fallback+'-'+(++i)
+  used.add(id);return id
+}
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{}
 const list=(v:unknown,n:number)=>Array.isArray(v)?v.slice(0,n).map(record):[]
 const txt=(v:unknown,n=1200)=>typeof v==='string'?v.slice(0,n):''
@@ -16,13 +24,23 @@ export function readBook(raw:unknown,comic:boolean):Book{
    const id=txt(c.id,80)
    if(id&&!characters.some(v=>v.id===id))characters.push({id,name:txt(c.name,40),description:txt(c.description,600),portrait:image(c.portrait)})
  }
- const pages=list(data.pages,32).map(p=>{
-   const panels=list(p.panels,comic?4:1).map(f=>({
+ const rawPages=list(data.pages,32)
+ // Reserve existing IDs first, so a repaired legacy slot cannot steal an ID
+ // from a later valid slot. IDs are stable across normalization and persisted on edits.
+ const reserved=new Set<string>(),used=new Set<string>()
+ for(const p of rawPages){
+   if(safeSlotId(p.id))reserved.add(p.id)
+   for(const f of list(p.panels,comic?4:1))if(safeSlotId(f.id))reserved.add(f.id)
+ }
+ const pages=rawPages.map((p,pi)=>{
+   const id=slotId(p.id,'legacy-page-'+pi,used,reserved)
+   const panels=list(p.panels,comic?4:1).map((f,fi)=>({
+     id:slotId(f.id,'legacy-panel-'+pi+'-'+fi,used,reserved),
      character:characters.find(c=>c.id===f.character)?.id||'',scene:txt(f.scene),speech:txt(f.speech,300),image:image(f.image)
    }))
-   return {caption:txt(p.caption,2000),panels:panels.length?panels:[panel()]}
+   return {id,caption:txt(p.caption,2000),panels:panels.length?panels:[panel(slotId(undefined,'legacy-panel-'+pi+'-0',used,reserved))]}
  })
- return {title:txt(data.title,100),author:txt(data.author,60),comic,characters,pages:pages.length?pages:[blankPage()]}
+ return {title:txt(data.title,100),author:txt(data.author,60),comic,characters,pages:pages.length?pages:[blankPage('legacy-page-0','legacy-panel-0-0')]}
 }
 export function move<T>(items:T[],from:number,delta:number){
  const next=items.slice(),to=from+delta

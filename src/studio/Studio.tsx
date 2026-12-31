@@ -1,10 +1,17 @@
 import {useEffect,useRef,useState} from 'react'
 import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,Folder,Key,SquaresFour,ListChecks,BookOpen,Plus,Stack,ChartBar,CaretRight,CheckCircle,MagnifyingGlass,CirclesFour} from '@phosphor-icons/react'
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
-import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,modelsForPage,modelKind,validTaskID,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
+import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {PromptGallery} from './PromptGallery'
+import {MaterialPicker} from './MaterialPicker'
+import {materialReference,materialSource,detectMaterialMime,fitEditorMaterial} from './materials'
+import {BatchPanel,type BatchDraftItem} from './BatchPanel'
+import {enqueueBatchJobs,getNextBatchJob,startBatchJob,settleBatchJob,interruptBatchJob,cancelBatchJob,retryBatchJob,removeBatchJob,type BatchQueue,type BatchJobInput,type BatchTarget} from './batchQueue'
+import {listEditorTargets,applyEditorResult} from './editorTargets'
+import {listEcomTargets,applyEcomResult} from './editors/ecomTargets'
+import {AccountPanel} from './AccountPanel'
 import sheet from './templates.png?inline'
 import css from './studio.css?raw'
 
@@ -63,17 +70,21 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
   const [references,setReferences]=useState<Reference[]>([]),[allModels,setAllModels]=useState(false)
   const [gallery,showGallery]=useState(false),[mobileMenu,setMobileMenu]=useState(false)
   const [back,returnTo]=useState(0)
+  const [batchQueue,setBatchQueue]=useState<BatchQueue>([]),[batchDraft,setBatchDraft]=useState<BatchDraftItem[]>([]),[batchRunning,setBatchRunning]=useState(false)
+  const [materialPicking,setMaterialPicking]=useState(false),[editorMaterial,setEditorMaterial]=useState<{projectId:string;target:BatchDraftItem}>(),[editorReload,setEditorReload]=useState(0)
+  const queueRef=useRef<BatchQueue>([]),pauseBatch=useRef(false)
+  const live=useRef({works,projects,logs,task});live.current={works,projects,logs,task}
   const locked=useRef(false); const fileInput=useRef<HTMLInputElement>(null)
   useEffect(()=>{
     let alive=true
-    loadWorkspace().then(raw=>{if(alive){const w=restoreWorkspace(raw);save(w.works);setTask(w.task);setProjects(w.projects);setLogs(w.logs);setStorageReady(true)}})
+    loadWorkspace().then(raw=>{if(alive){const w=restoreWorkspace(raw);save(w.works);setTask(w.task);setProjects(w.projects);setLogs(w.logs);queueRef.current=w.batchQueue||[];setBatchQueue(queueRef.current);setStorageReady(true)}})
       .catch(()=>{if(alive)setStorageWarning('本地作品库不可用，本次结果仅保存在当前会话。')})
       .finally(()=>{if(alive)setLoaded(true)})
     return ()=>{alive=false}
   },[])
   useEffect(()=>{
-    if(loaded&&storageReady)saveWorkspace({works,task,projects,logs}).catch(()=>setStorageWarning('本地保存失败，请及时导出重要作品；已有作品不会被清空。'))
-  },[works,task,projects,logs,loaded,storageReady])
+    if(loaded&&storageReady)saveWorkspace({works,task,projects,logs,batchQueue}).catch(()=>setStorageWarning('本地保存失败，请及时导出重要作品；已有作品不会被清空。'))
+  },[works,task,projects,logs,batchQueue,loaded,storageReady])
   const prompt=prompts[page]||'',model=chosen[page]||'',dark=page===1||page===2
   const visibleModels=allModels?models:modelsForPage(models,page)
   const projectOf=(id?:string)=>projects.find(p=>p.id===id)
@@ -188,6 +199,100 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
     const timer=setTimeout(()=>{void run('check')},8000)
     return ()=>clearTimeout(timer)
   },[task,tracking,key,models.length,busy])
+  function changeQueue(q:BatchQueue){queueRef.current=q;setBatchQueue(q)}
+  function archiveMaterial(w:Work){
+    if(live.current.works.length>=maxWorks){say('素材库已达容量上限，请先导出并清理旧作品');return}
+    const p=editorMaterial?.projectId||stageLink?.projectId;const tagged=p?{...w,link:{projectId:p,stageId:'material'}}:w
+    const next=[tagged,...live.current.works];live.current={...live.current,works:next};save(next)
+  }
+  function allTargets(p:StudioProject){return p.type==='ecom'?listEcomTargets(p):listEditorTargets(p)}
+  function stageFor(p:StudioProject){return ({comic:'panel',storybook:'illustration',graphic:'page',ecom:'hero'} as Record<string,string>)[p.type]}
+  function prepareProjectBatch(projectId:string,targets:readonly {slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string}[]){
+    const p=projectOf(projectId);if(!p)return
+    setBatchDraft(targets.map(t=>({...t,projectId,stageId:stageFor(p),kind:'image' as const})));open(7)
+  }
+  function prepareEditorMaterial(projectId:string,target:{slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string}){
+    setEditorMaterial({projectId,target:{...target,projectId,kind:'image'}})
+  }
+  function applySlot(p:StudioProject,target:BatchDraftItem|BatchTarget,source:string){
+    const slotId=target.slotId,slotKind=target.slotKind,fingerprint='slotFingerprint' in target?target.slotFingerprint:'fingerprint' in target?target.fingerprint:undefined
+    if(!slotId||!slotKind||!fingerprint||!materialSource(source))return p
+    if(p.type==='ecom'&&slotKind==='ecom-variant')return applyEcomResult(p,{slotId,slotKind,fingerprint},source)
+    if(slotKind!=='book-panel'&&slotKind!=='graphic-page')return p
+    return applyEditorResult(p,{slotId,slotKind,fingerprint},source)
+  }
+  async function useEditorMaterial(w:Work){
+    if(!editorMaterial)return
+    const selected=editorMaterial;const source=selected.target.slotKind==='ecom-variant'?w.source:await fitEditorMaterial(w.source)
+    const current=live.current.projects.find(p=>p.id===selected.projectId)
+    if(!current){say('项目已不存在');setEditorMaterial(undefined);return}
+    const next=source?applySlot(current,selected.target,source):current
+    if(next===current){say('该槽位已变化或图片不符合编辑器要求，请重新选择');return}
+    const projects=live.current.projects.map(p=>p.id===next.id?next:p);live.current={...live.current,projects};setProjects(projects)
+    setEditorMaterial(undefined);setEditorReload(n=>n+1);say('已将本地素材回填到当前编辑器')
+  }
+  function enqueueDraft(items:BatchDraftItem[],m:string){
+    try{
+      if(!items.length||!models.includes(m)||batchRunning)throw Error('请选择已授权模型与任务')
+      const inputs:BatchJobInput[]=items.map(t=>{
+        const ref=t.reference&&materialSource(t.reference)?t.reference:undefined
+        const target=t.projectId?{projectId:t.projectId,stageId:t.stageId,slotId:t.slotId,slotKind:t.slotKind,slotFingerprint:t.fingerprint}:undefined
+        return {kind:t.kind,model:m,prompt:t.prompt,...(target?{target}:{}),...(ref?{reference:ref}:t.referenceWorkId?{referenceWorkId:t.referenceWorkId}:{})}
+      })
+      changeQueue(enqueueBatchJobs(queueRef.current,inputs));setBatchDraft([]);say('已加入 '+items.length+' 项，尚未发送请求')
+    }catch(e){say(e instanceof Error?e.message:'未能加入队列')}
+  }
+  async function runBatchQueue(){
+    if(locked.current||!loaded||!storageReady||!key||!models.length||!getNextBatchJob(queueRef.current)){say('请先连接模型并确认本地存储可用');return}
+    const pending=queueRef.current.filter(j=>j.status==='queued')
+    if(!window.confirm('即将顺序提交最多 '+pending.length+' 项请求，实际调用可能产生费用。任务不会自动重试，确认启动？'))return
+    locked.current=true;pauseBatch.current=false;setBatchRunning(true);wait(true);say('')
+    const persist=()=>saveWorkspace({...live.current,batchQueue:queueRef.current})
+    try{
+      while(!pauseBatch.current){
+        const job=getNextBatchJob(queueRef.current);if(!job)break
+        if(live.current.works.length>=maxWorks){say('素材库容量已满，队列已暂停');break}
+        if(!models.includes(job.model)||job.kind==='video'){say('有任务模型不再授权或类型尚不支持批量运行，请核对队列');break}
+        const target=job.target,project=target?live.current.projects.find(p=>p.id===target.projectId):undefined
+        if(target&&(!project||(target.slotId&&!allTargets(project).some(t=>t.slotId===target.slotId&&t.slotKind===target.slotKind&&t.fingerprint===target.slotFingerprint)))){
+          changeQueue(cancelBatchJob(queueRef.current,job.id));await persist();say('已跳过删除或已修改的回填目标，未提交请求');continue
+        }
+        const ref=job.reference?materialSource(job.reference):job.referenceWorkId?(()=>{const w=live.current.works.find(w=>w.id===job.referenceWorkId);return w?materialReference(w):undefined})():undefined
+        if((job.reference||job.referenceWorkId)&&!ref){changeQueue(cancelBatchJob(queueRef.current,job.id));await persist();say('参考素材不存在或格式有误，已取消该次未发送请求');continue}
+        changeQueue(startBatchJob(queueRef.current,job.id));const attempt=job.attempt+1
+        try{await persist()}catch{changeQueue(interruptBatchJob(queueRef.current,job.id,'本地保存失败，未发送请求',attempt));say('本地队列保存失败，停止发送');break}
+        try{
+          const result=job.kind==='chat'?await send({op:'chat',key,body:{model:job.model,messages:[{role:'user',content:job.prompt}],stream:false}}):
+            await send({op:ref?'edit':'image',key,body:{model:job.model,prompt:job.prompt,size:'1024x1024',n:1,response_format:'b64_json'},...(ref?{images:[{name:'reference',type:ref.type,base64:ref.base64}]}:{})})
+          if(result.error)throw Error('服务未返回正常结果，请先核对请求与消费')
+          const img=result.data?.[0]
+          let source=job.kind==='chat'?result.choices?.[0]?.message?.content||'':img?.url||''
+          if(job.kind==='image'&&img?.b64_json){const bytes=Uint8Array.from(atob(img.b64_json.slice(0,16)),x=>x.charCodeAt(0));const type=detectMaterialMime(bytes);if(type)source='data:'+type+';base64,'+img.b64_json}
+          if(!source)throw Error('未取得可识别生成结果')
+          const link=target?.stageId?{projectId:target.projectId,stageId:target.stageId}:undefined
+          const work:Work={id:workID(),createdAt:Date.now(),kind:job.kind==='chat'?3:1,prompt:job.prompt,source:job.kind==='chat'?source:safeMedia(source,1),...(link?{link}:{})}
+          if(!validWork(work))throw Error('返回作品超出本地容量或不支持的格式，先核对请求状态')
+          const fillSource=target?.slotKind&&target.slotKind!=='ecom-variant'?await fitEditorMaterial(work.source):work.source
+          let filled=false
+          const nextProjects=live.current.projects.map(p=>{
+            if(!target||p.id!==target.projectId)return p
+            let next=fillSource?applySlot(p,target,fillSource):p;filled=next!==p
+            const stage=next.stages.find(s=>s.id===target.stageId)
+            if(stage)next=updateProjectStage(next,stage.id,{workIds:[...new Set([...stage.workIds,work.id])]})
+            return next
+          })
+          const nextWorks=[work,...live.current.works]
+          live.current={...live.current,works:nextWorks,projects:nextProjects}
+          save(nextWorks);setProjects(nextProjects);changeQueue(settleBatchJob(queueRef.current,job.id,{workId:work.id},attempt))
+          await persist();say(filled?'已归档并自动回填编辑器':'已归档到素材库；远程或不适配的结果需由用户选择后手动回填')
+        }catch(e){
+          changeQueue(interruptBatchJob(queueRef.current,job.id,e instanceof Error?e.message:'请求结果未知，请核对后再试',attempt))
+          await persist().catch(()=>{})
+          say('队列暂停：请求或本地保存结果未知，请核对状态与费用；不会自动重试');break
+        }
+      }
+    }catch(e){say(e instanceof Error?e.message:'队列已停止')}finally{locked.current=false;wait(false);setBatchRunning(false);pauseBatch.current=false}
+  }
   function navItem(i:number,label=titles[i]){
     const Icon=icons[i]
     return <button disabled={busy} key={i} className={!gallery&&page===i?'sel':''} onClick={()=>open(i)}><Icon size={20}/><span>{label}</span></button>
@@ -229,6 +334,8 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
     <div className="ks-inspector-title"><span>创作参数</span><small>WORKSPACE</small></div>
     {activeProject&&activeStage&&<button className="ks-context" disabled={busy} onClick={()=>{setActiveId(activeProject.id);open(6)}}>项目：{activeProject.title} / {activeStage.title} <CaretRight/></button>}
     <label>创作内容<textarea value={prompt} disabled={busy||!!submit} onChange={e=>write(old=>({...old,[page]:e.target.value}))} placeholder="请输入要创作的内容。" /></label>
+    {page===1&&<button disabled={busy} onClick={()=>setMaterialPicking(v=>!v)}>从素材库选择参考图</button>}
+    {page===1&&materialPicking&&<MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy} onImport={archiveMaterial} onSelect={w=>{const ref=materialReference(w);if(ref){setReferences([ref]);setMaterialPicking(false);say('已选择参考素材')}}}/>}
     {page===1&&<button disabled={busy} onClick={galleryOpen}>提示词库</button>}
     {models.length?<><label>模型<select value={model} disabled={busy||!!submit} onChange={e=>choose({...chosen,[page]:e.target.value})}><option value="">选择可用模型</option>{visibleModels.map(m=><option value={m} key={m}>{m}{modelKind(m)==='unknown'?'（未分类，请确认）':''}</option>)}</select></label>
     <label className="ks-inline"><input type="checkbox" checked={allModels} disabled={busy||!!submit} onChange={e=>{setAllModels(e.target.checked);choose(old=>({...old,[page]:''}))}}/> 显示所有模型（分类由名称推断）</label></>:<button className="ks-action" onClick={connect}><Key/>连接 Kejicode</button>}
@@ -287,7 +394,8 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
     </div>}
     {page===6&&legacy&&projectOf(activeId)&&<button className="ks-context" disabled={busy} title="原版工坊使用独立项目与后端设置" onClick={()=>legacy(projectOf(activeId)?.type)}>进入原版{workflowTemplates.find(w=>w.type===projectOf(activeId)?.type)?.title} · 独立项目 <ArrowRight/></button>}
-    {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} onSelect={setActiveId} onCreate={createProject}
+    {page===6&&editorMaterial&&<section className="ks-manager"><button onClick={()=>setEditorMaterial(undefined)}>返回编辑器</button><h3>选择回填素材：{editorMaterial.target.label}</h3><MaterialPicker works={works} projects={projects} activeProjectId={editorMaterial.projectId} disabled={busy} onImport={archiveMaterial} onSelect={useEditorMaterial}/></section>}
+    {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onSelect={setActiveId} onCreate={createProject}
       onDocument={(id,document)=>setProjects(old=>old.map(p=>p.id===id?updateProjectDocument(p,document):p))}
       onRename={(id,title)=>setProjects(old=>old.map(p=>p.id===id?{...p,title,updatedAt:Date.now()}:p))}
       onPrompt={(id,stageId,text)=>changeStage(id,stageId,{prompt:text})}
@@ -297,15 +405,16 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
       <div className="ks-view">{show?page===1?<img src={show.source} alt="生成作品" />:<video controls src={show.source}/>:<Artwork index={preset}/>}</div>
       {exportButton}{templates(true)}</div>{form}</div>}
     {page===3&&<div className="ks-write"><div className="ks-paper"><div className="ks-stage-head"><div><small>WRITING STUDIO</small><h2>内容编辑器</h2></div>{show&&exportButton}</div>{show?<article>{show.source}</article>:<div className="ks-writing-empty"><NotePencil size={52}/><h3>在这里创作你的内容</h3><p>选择模型、填写主题，结果将在编辑器内展示并自动保存。</p></div>}</div>{form}</div>}
-    {page===4&&<div className="ks-manager"><div className="ks-section-head"><div><small>ASSET LIBRARY</small><h2>本地作品库</h2><p>跨项目浏览、筛选及导出；媒体链接可能过期。</p></div><button className="ks-action" onClick={()=>open(6)}><Plus/>新建项目</button></div>
+    {page===4&&<div className="ks-manager"><MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy||works.length>=maxWorks} onImport={archiveMaterial} onSelect={w=>{open(1);const ref=materialReference(w);if(ref)setReferences([ref])}}/><div className="ks-section-head"><div><small>ASSET LIBRARY</small><h2>本地作品库</h2><p>跨项目浏览、筛选及导出；媒体链接可能过期。</p></div><button className="ks-action" onClick={()=>open(6)}><Plus/>新建项目</button></div>
       <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索作品" placeholder="搜索作品内容" value={assetQuery} onChange={e=>setAssetQuery(e.target.value)}/></label><select aria-label="作品类型" value={assetKind} onChange={e=>setAssetKind(Number(e.target.value))}><option value={0}>全部类型</option><option value={1}>图片</option><option value={2}>视频</option><option value={3}>写作</option></select><select aria-label="项目筛选" value={assetProject} onChange={e=>setAssetProject(e.target.value)}><option value="">所有项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
       <p>{assets.length} 项作品 · 本地保存，不保存 API Key</p>{!loaded&&<p>正在读取本地作品…</p>}{loaded&&!assets.length&&<div className="ks-empty"><Folder size={48}/><h3>没有符合条件的作品</h3><p>从工坊开始创作，生成的内容会出现在这里。</p></div>}{renderWorks(assets)}</div>}
-    {page===7&&<div className="ks-manager"><div className="ks-section-head"><div><small>TASK MONITOR</small><h2>生成任务中心</h2><p>本地请求日志与待恢复的视频任务；不包含账单或真实上游余额。</p></div><button onClick={()=>open(2)}>视频工作台 <ArrowRight/></button></div>
+    {page===7&&<div className="ks-manager"><BatchPanel queue={batchQueue} draft={batchDraft} models={models} works={works} projects={projects} running={batchRunning} busy={busy} onEnqueue={enqueueDraft} onClear={()=>setBatchDraft([])} onStart={()=>void runBatchQueue()} onPause={()=>{pauseBatch.current=true;say('当前请求结束后停止派发')}} onCancel={id=>changeQueue(cancelBatchJob(queueRef.current,id))} onRetry={id=>{if(window.confirm('先核对上一次请求及费用，明确确认后重新入队？不会立即提交。'))changeQueue(retryBatchJob(queueRef.current,id))}} onRemove={id=>changeQueue(removeBatchJob(queueRef.current,id))} onOpen={openWork} onImport={archiveMaterial} onConnect={connect}/><div className="ks-section-head"><div><small>TASK MONITOR</small><h2>生成任务中心</h2><p>本地请求日志与待恢复的视频任务；不包含账单或真实上游余额。</p></div><button onClick={()=>open(2)}>视频工作台 <ArrowRight/></button></div>
       {task&&<div className="ks-active-job"><VideoCamera size={28}/><div><b>待完成视频任务</b><small>{task.id} · {task.status} · {tracking?'轮询中':'暂停'}</small></div><button className="ks-action" onClick={()=>open(2)}>查看 / 恢复</button></div>}
       <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索任务" placeholder="搜索提示词或模型" value={logQuery} onChange={e=>setLogQuery(e.target.value)}/></label><select aria-label="任务状态" value={logFilter} onChange={e=>setLogFilter(e.target.value)}><option value="">全部状态</option>{Object.entries(statusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
       {!history.length&&<div className="ks-empty"><ListChecks size={48}/><h3>暂无任务记录</h3><p>每次显式发送生成请求后，这里将记录实际处理状态。</p></div>}
       {history.map(l=><div className="ks-log-row" key={l.id}><span className={'ks-tag '+l.status}>{statusLabels[l.status]}</span><div><b>{l.prompt.slice(0,80)}</b><small>{titles[l.kind]} · {l.model} · {when(l.createdAt)}{l.link?' · '+(projectOf(l.link.projectId)?.title||'已删除项目'):''}</small>{l.message&&<p>{l.message}</p>}</div>{l.workId&&works.some(w=>w.id===l.workId)&&<button onClick={()=>openWork(works.find(w=>w.id===l.workId)!)}>结果 <ArrowRight/></button>}</div>)}</div>}
     {page===5&&<div className="ks-manager ks-settings"><button disabled={busy} onClick={()=>open(back,true)}><ArrowLeft/>返回</button><div className="ks-section-head"><div><small>CONNECTION & MODELS</small><h2>连接 Kejicode</h2><p>统一网关 · 模型分类 · 会话密钥</p></div></div>
+      <AccountPanel disabled={busy}/>
       <div className="ks-settings-panel"><b>网关接入</b><p>{endpoint||'构建未设置网关地址'}</p>
       <label>API Key<input type="password" disabled={busy} autoComplete="off" value={key} onChange={e=>{setKey(e.target.value.trim());setModels([]);choose({});setTracking(false);say('')}}/></label>
       {key&&<button disabled={busy} onClick={()=>{setKey('');choose({});setTracking(false);setModels([]);say('已清除会话密钥')}}>清除密钥</button>}

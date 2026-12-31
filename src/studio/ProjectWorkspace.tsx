@@ -5,7 +5,9 @@ const GraphicEditor=lazy(()=>import('./editors/GraphicEditor'))
 const ArticleEditor=lazy(()=>import('./editors/ArticleEditor'))
 const StoryboardEditor=lazy(()=>import('./editors/StoryboardEditor'))
 import {workflowTemplates,maxProjectTitle,maxStagePrompt,maxProjects,type StudioProject} from './workflows'
+type LinkedTarget={slotId:string;slotKind:string;prompt:string;label:string;fingerprint:string;reference?:string}
 type Props={
+  editorReload?:number; onBatch:(projectId:string,targets:LinkedTarget[])=>void; onPickMaterial:(projectId:string,target:LinkedTarget)=>void
   projects:StudioProject[]; activeId:string|null|undefined; onSelect:(id:string)=>void
   onCreate:(type:string,title:string)=>void; onRename:(id:string,title:string)=>void
   onPrompt:(projectId:string,stageId:string,prompt:string)=>void
@@ -13,7 +15,7 @@ type Props={
   onDelete:(projectId:string)=>void; onBack:()=>void; onDocument:(projectId:string,document:Record<string,unknown>)=>void
 }
 const kindLabel={1:'图片创作',2:'视频创作',3:'文字创作'}
-export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,onPrompt,onRun,onMarkDone,onDelete,onBack,onDocument}:Props){
+export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,onPrompt,onRun,onMarkDone,onDelete,onBack,onDocument,editorReload=0,onBatch,onPickMaterial}:Props){
   const [selectedType,selectType]=useState(workflowTemplates[0].type)
   const [newTitle,setNewTitle]=useState('')
   const project=projects.find(p=>p.id===activeId)
@@ -62,10 +64,10 @@ export function ProjectWorkspace({projects,activeId,onSelect,onCreate,onRename,o
           <p className="ks-project-note">点击「进入创作」仅将提示词带到对应编辑器；确认模型和费用后再生成。阶段可手动完成或撤销，关联作品由实际生成记录建立。</p>
           {(Editor||book)&&<div className="ks-editor-tabs" aria-label="项目工作区"><button type="button" aria-pressed={panel==='workflow'} onClick={()=>setPanel('workflow')}>创作流程</button><button type="button" aria-pressed={panel==='editor'} onClick={()=>setPanel('editor')}>专业编辑器</button></div>}
           {book&&panel==='editor'?<Suspense fallback={<p>正在载入书稿…</p>}>
-            <BookEditor key={project.id} comic={project.type==='comic'} document={project.document}
+            <BookEditor key={project.id+":"+editorReload} onBatch={targets=>onBatch(project.id,targets)} onPickMaterial={target=>onPickMaterial(project.id,target)} comic={project.type==='comic'} document={project.document}
               onSave={doc=>onDocument(project.id,doc)}
               onIllustrate={text=>onRun(project.id,project.type==='comic'?'panel':'illustration',text)}/>
-          </Suspense>:Editor&&panel==='editor'?<Suspense fallback={<p role="status">正在载入本地编辑器…</p>}><Editor key={project.id} projectId={project.id} document={project.document} onSave={document=>onDocument(project.id,document)}/></Suspense>:
+          </Suspense>:Editor&&panel==='editor'?<Suspense fallback={<p role="status">正在载入本地编辑器…</p>}>{project.type==='ecom'?<EcommerceEditor key={project.id+":"+editorReload} projectId={project.id} document={project.document} onSave={document=>onDocument(project.id,document)} onBatch={targets=>onBatch(project.id,targets)} onPickMaterial={target=>onPickMaterial(project.id,target)}/>:project.type==='graphic'?<GraphicEditor key={project.id+":"+editorReload} projectId={project.id} document={project.document} onSave={document=>onDocument(project.id,document)} onBatch={targets=>onBatch(project.id,targets)} onPickMaterial={target=>onPickMaterial(project.id,target)}/>:<Editor key={project.id+":"+editorReload} projectId={project.id} document={project.document} onSave={document=>onDocument(project.id,document)}/>}</Suspense>:
           <ol className="ks-project-stages">{project.stages.map((stage,index)=><li key={stage.id} className={'ks-project-stage'+(stage.status==='done'?' ks-project-stage-done':'')}>
             <header className="ks-project-stage-header"><span className="ks-project-stage-number">{String(index+1).padStart(2,'0')}</span><div><h3>{stage.title}</h3><span>{kindLabel[stage.kind]} · {stage.status==='done'?'已完成':'待处理'} · {stage.workIds.length} 个关联作品</span></div></header>
             <label>本阶段提示词<textarea aria-label={stage.title+'提示词'} maxLength={maxStagePrompt} rows={4} value={stage.prompt} onChange={e=>onPrompt(project.id,stage.id,e.target.value)}/></label>

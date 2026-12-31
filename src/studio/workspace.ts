@@ -1,9 +1,10 @@
+import {normalizeBatchQueue,recoverBatchQueue,type BatchQueue} from './batchQueue'
 import {normalizeProjects,type StudioProject} from './workflows'
 export type ProjectLink = {projectId:string;stageId:string}
 export type Work = {kind:1|2|3; prompt:string; source:string; id:string; createdAt:number;link?:ProjectLink}
 export type VideoTask = {id:string; prompt:string; model:string; status:string;link?:ProjectLink;logId?:string}
 export type StudioLog = {id:string;kind:1|2|3;model:string;prompt:string;createdAt:number;updatedAt:number;status:'running'|'queued'|'paused'|'done'|'failed'|'interrupted';message?:string;workId?:string;link?:ProjectLink}
-export type Workspace = {works:Work[]; task:VideoTask|null;projects:StudioProject[];logs:StudioLog[]}
+export type Workspace = {works:Work[]; task:VideoTask|null;projects:StudioProject[];logs:StudioLog[];batchQueue?:BatchQueue}
 export const validTaskID = (id:string) => /^[a-zA-Z0-9_-]{1,256}$/.test(id)
 export const emptyWorkspace = ():Workspace => ({works:[],task:null,projects:[],logs:[]})
 export const maxWorks=80
@@ -46,13 +47,13 @@ export function normalizeWorkspace(value:unknown):Workspace {
     task:task&&typeof task.id==='string'&&validTaskID(task.id)&&typeof task.prompt==='string'&&
       typeof task.model==='string'&&typeof task.status==='string'?{id:task.id,prompt:task.prompt,model:task.model,status:task.status,...(taskLink?{link:taskLink}:{}),...(typeof task.logId==='string'?{logId:task.logId}:{})}:null,
     projects:normalizeProjects(x.projects),
-    logs:normalizeLogs(x.logs)
+    logs:normalizeLogs(x.logs),...(Array.isArray(x.batchQueue)?{batchQueue:normalizeBatchQueue(x.batchQueue)}:{})
   }
 }
 export function restoreWorkspace(value:Workspace):Workspace {
   // A request that was in flight when the app closed is uncertain, not failed or successful.
   // Reopening never resubmits it; video task recovery is a separate explicit GET.
-  return {...value,logs:value.logs.map(log=>log.status==='running'?{...log,status:'interrupted'}:log)}
+  return {...value,...(value.batchQueue?{batchQueue:recoverBatchQueue(value.batchQueue)}:{}),logs:value.logs.map(log=>log.status==='running'?{...log,status:'interrupted'}:log)}
 }
 
 let dbPromise:Promise<IDBDatabase>|undefined

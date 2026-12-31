@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $dir=Resolve-Path $ElectronDirectory
 $dest=Join-Path $dir 'resources/app'
 New-Item -Type Directory -Force $dest | Out-Null
-Copy-Item -Force studio/electron.cjs,studio/preload.cjs,studio/endpoint.json,LICENSE,THIRD_PARTY_NOTICES.md $dest
+Copy-Item -Force studio/electron.cjs,studio/preload.cjs,studio/account-desktop.cjs,studio/endpoint.json,LICENSE,THIRD_PARTY_NOTICES.md $dest
 Copy-Item -Recurse -Force .artifacts/web $dest
 '{"name":"kejicode-studio","productName":"Kejicode Studio","version":"0.1.0","main":"electron.cjs"}' | Set-Content "$dest/package.json" -Encoding ascii
 node -e "const req=require('node:module').createRequire(require.resolve('vite'));req('esbuild').buildSync({entryPoints:['src/studio/gateway.ts'],platform:'node',format:'cjs',bundle:true,outfile:process.argv[1]})" "$dest/relay.cjs"

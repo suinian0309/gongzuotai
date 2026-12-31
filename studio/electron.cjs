@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { relay } = require('./relay.cjs')
+const {registerAccountIpc}=require('./account-desktop.cjs')
 const base = require('./endpoint.json')
 const file = join(__dirname,'web','index.html')
 app.whenReady().then(() => {
@@ -27,6 +28,7 @@ app.whenReady().then(() => {
     await require('node:fs/promises').writeFile(result.filePath,bytes)
     return true
   })
+  registerAccountIpc({ipcMain,win,origin:pathToFileURL(file).href,shell})
   win.loadFile(file)
 })
 app.on('window-all-closed',()=>app.quit())

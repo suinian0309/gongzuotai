@@ -22,6 +22,7 @@ it('limits panel layout and refuses to inject scripts into an exported book',()=
  expect(exportBook(b)).toContain('&lt;script&gt;')
 })
 it('renders blank drafts and handles deleted characters without invalid references',()=>{
- expect(readBook(null,true).pages).toEqual([blankPage()])
+ expect(readBook(null,true).pages[0]).toMatchObject({caption:'',panels:[{scene:'',image:''}]})
+ expect(readBook(null,true)).toEqual(readBook(null,true))
  expect(readBook({pages:[{panels:[{character:'missing'}]}]},false).pages[0].panels[0].character).toBe('')
 })

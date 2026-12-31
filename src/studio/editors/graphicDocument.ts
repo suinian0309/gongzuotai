@@ -24,11 +24,16 @@ export const makeGraphicPage=(layout:GraphicLayout='feature'):GraphicPage=>({
 })
 export function normalizeGraphicDocument(v:Record<string,unknown>|undefined):GraphicDocument{
   const existing=Array.isArray(v?.pages)?v.pages:[]
-  const ids=new Set<string>()
-  const pages:GraphicPage[]=existing.slice(0,graphicPageLimit).flatMap(item=>{
+  const ids=new Set<string>(),reserved=new Set(existing.slice(0,graphicPageLimit).flatMap(item=>item&&typeof item==='object'&&typeof (item as Record<string,unknown>).id==='string'?[(item as Record<string,unknown>).id as string]:[]))
+  const pages:GraphicPage[]=existing.slice(0,graphicPageLimit).flatMap((item,index)=>{
     if(!item||typeof item!=='object')return []
     const x=item as Record<string,unknown>
-    let id=area(x.id,100);if(!id||ids.has(id))id=uid();ids.add(id)
+    let id=area(x.id,100)
+    if(!/^[a-zA-Z0-9_-]{1,100}$/.test(id)||ids.has(id)){
+      const base='legacy-graphic-page-'+index;id=base;let n=0
+      while(ids.has(id)||reserved.has(id))id=base+'-'+(++n)
+    }
+    ids.add(id)
     const layout=graphicLayouts.includes(x.layout as GraphicLayout)?x.layout as GraphicLayout:'feature'
     return [{
       id,layout,title:area(x.title,100),subtitle:area(x.subtitle,180),body:area(x.body,1500),
@@ -37,7 +42,7 @@ export function normalizeGraphicDocument(v:Record<string,unknown>|undefined):Gra
     }]
   })
   const ratio=v?.ratio==='3:4'||v?.ratio==='1:1'?v.ratio:'4:5'
-  return {version:1,kind:'graphic',title:area(v?.title,100,'图文系列'),ratio,pages:pages.length?pages:[makeGraphicPage('cover')]}
+  return {version:1,kind:'graphic',title:area(v?.title,100,'图文系列'),ratio,pages:pages.length?pages:[{...makeGraphicPage('cover'),id:'legacy-graphic-page-0'}]}
 }
 export function reorderGraphicPages(pages:GraphicPage[],id:string,direction:-1|1):GraphicPage[]{
   const i=pages.findIndex(p=>p.id===id), j=i+direction
