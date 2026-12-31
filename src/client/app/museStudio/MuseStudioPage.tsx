@@ -48,6 +48,7 @@ import { MUSE_PROMPT_MAX_LENGTH, resolveMusePromptApply, type MusePromptEntry } 
 import { MusePromptPicker } from './promptCatalog/MusePromptPicker'
 import { promptPresetOf, type CatalogEntry } from '../promptLibrary/catalog'
 import { ImagePromptPicker } from '../promptLibrary/ImagePromptPicker'
+import { DiehaoPanel } from './DiehaoPanel'
 
 type MuseMode = 'text2img' | 'img2img' | 'text2video' | 'img2video'
 type Aspect = '16:9' | '9:16' | '1:1'
@@ -140,6 +141,7 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
   const [capability, setCapability] = useState<MuseCapabilityView | null>(null)
   const [probing, setProbing] = useState(false)
   const [mode, setMode] = useState<MuseMode>('text2img')
+  const [batchOpen, setBatchOpen] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [aspect, setAspect] = useState<Aspect>('16:9')
   const [durationSec, setDurationSec] = useState(5)
@@ -607,6 +609,8 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
   const videoCapable = selectedBackend?.muse?.capabilities.video !== false
   const imageCapable = selectedBackend?.muse?.capabilities.image !== false
 
+  if (batchOpen) return <DiehaoPanel close={() => setBatchOpen(false)} />
+
   return (
     <div className="pa-muse">
       <section className="pa-muse__top">
@@ -617,6 +621,9 @@ export function MuseStudioPage({ resumeTask, onResumeConsumed, initialPrompt, on
             <p className="pa-muse__subtitle">Muse2API 远程生图与生视频 · 素材与提示词会发送到你配置的 Muse 服务</p>
           </div>
         </div>
+        <button type="button" className="pa-btn pa-dh-entry" onClick={() => setBatchOpen(true)}>
+          <FolderOpen size={18} aria-hidden="true" />叠号批量生成
+        </button>
         <div className="pa-muse__backend">
           <label className="pa-muse__label" htmlFor="pa-muse-backend">Muse 服务</label>
           <div className="pa-muse__backend-row">

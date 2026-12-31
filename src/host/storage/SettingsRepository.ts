@@ -3,6 +3,7 @@ import type { Backend, ComfyUiConfig, LlmImageConfig } from '../imagegen/types'
 import type { WechatChannelConfig } from '../publish/WechatPublishService'
 import type { RedFoxConfig, RedFoxSummary } from '../../shared/hotspot/types'
 import type { EcomProduct } from '../../shared/ecom/catalog'
+import type { DiehaoAccountSettings, EpisodeBatch, MuseAccount } from '../../shared/diehao'
 
 const IMAGE_LLM_KEY = 'imagegen.llm'
 const IMAGE_COMFYUI_KEY = 'imagegen.comfyui'
@@ -79,6 +80,41 @@ function writeJson(db: Database.Database, key: string, value: unknown): void {
  */
 export class SettingsRepository {
   constructor(private readonly db: Database.Database) {}
+
+  getDiehaoKey(): string {
+    const value = readJson(this.db, 'diehao.mcpKey')
+    return typeof value === 'string' ? value : ''
+  }
+
+  setDiehaoKey(key: string) {
+    writeJson(this.db, 'diehao.mcpKey', key)
+  }
+
+  getDiehaoBatch(): EpisodeBatch {
+    const row = this.db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('diehao.batch') as SettingsRow | undefined
+    return row ? JSON.parse(row.value_json) : { jobs: [], paused: false, floor: 20, concurrency: 2 }
+  }
+
+  setDiehaoBatch(batch: EpisodeBatch) {
+    writeJson(this.db, 'diehao.batch', batch)
+  }
+
+  getDiehaoBlockedAccounts(): MuseAccount[] | undefined {
+    return readJson(this.db, 'diehao.blockedAccounts') as MuseAccount[] | undefined
+  }
+
+  setDiehaoBlockedAccounts(accounts: MuseAccount[]) {
+    writeJson(this.db, 'diehao.blockedAccounts', accounts)
+  }
+
+  getDiehaoAccountSettings(): DiehaoAccountSettings {
+    const row = this.db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('diehao.accountSettings') as SettingsRow | undefined
+    return row ? JSON.parse(row.value_json) : { disabled: [], removed: [] }
+  }
+
+  setDiehaoAccountSettings(settings: DiehaoAccountSettings) {
+    writeJson(this.db, 'diehao.accountSettings', settings)
+  }
 
   getLlmImageConfig(): LlmImageConfig | null {
     const value = readJson(this.db, IMAGE_LLM_KEY) as Partial<LlmImageConfig> | undefined

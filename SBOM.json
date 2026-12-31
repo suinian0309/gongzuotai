@@ -1,14 +1,14 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:d4476618-2849-50c1-a71e-c7fe724855ee",
+  "serialNumber": "urn:uuid:d4aed092-a9da-5f22-904d-2f710d72a316",
   "version": 1,
   "metadata": {
     "component": {
       "type": "application",
-      "bom-ref": "pkg:npm/dsh-paipiange@0.5.5",
+      "bom-ref": "pkg:npm/dsh-paipiange@0.5.6",
       "name": "dsh-paipiange",
-      "version": "0.5.5",
+      "version": "0.5.6",
       "description": "面向 DeepSeek Harness 的本地优先 AI 内容创作工作台：公众号/小红书/知乎/头条多平台文案、配图、视频与 Q 版情侣漫画，一键选题到发布。",
       "licenses": [
         {
@@ -17,7 +17,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/dsh-paipiange@0.5.5",
+      "purl": "pkg:npm/dsh-paipiange@0.5.6",
       "externalReferences": [
         {
           "type": "vcs",
@@ -6860,7 +6860,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:npm/dsh-paipiange@0.5.5",
+      "ref": "pkg:npm/dsh-paipiange@0.5.6",
       "dependsOn": [
         "dsh:bundled:better-sqlite3",
         "dsh:bundled:dsh-video-workbench",

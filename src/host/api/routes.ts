@@ -30,6 +30,7 @@ import { registerGzhRoutes } from './routes/gzh'
 import { registerHotSpotRoutes } from './routes/hotspot'
 import { registerInspirationSaveRoutes } from './routes/inspiration'
 import { registerMuseRoutes } from './routes/muse'
+import { registerDiehaoRoutes } from './routes/diehao'
 import { registerOpenMontageRoutes } from './routes/openmontage'
 import { registerCatalogRoutes } from './routes/catalogs'
 import { registerEcomRoutes } from './routes/ecom'
@@ -62,6 +63,7 @@ export function registerApiRoutes(deps: ApiDeps, register: RegisterRoute) {
   registerHotSpotRoutes(deps, register)
   registerInspirationSaveRoutes(deps, register)
   registerMuseRoutes(deps, register)
+  if (deps.diehao) registerDiehaoRoutes(deps.diehao, register)
   registerOpenMontageRoutes(deps, register)
   registerCatalogRoutes(deps, register)
   registerEcomRoutes(deps, register)

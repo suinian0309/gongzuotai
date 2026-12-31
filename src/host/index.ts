@@ -40,6 +40,7 @@ import { SavedInspirationRepository } from './storage/SavedInspirationRepository
 import { RedFoxApiClient } from './redfox/RedFoxApiClient'
 import { HotSpotService } from './hotspot/HotSpotService'
 import { MuseTaskService } from './muse/MuseTaskService'
+import { DiehaoBatch } from './muse/DiehaoBatch'
 import { EngineManager } from './openmontage/EngineManager'
 import { OpenMontageInstaller } from './openmontage/OpenMontageInstaller'
 import { OpenMontageLifecycleService } from './openmontage/OpenMontageLifecycleService'
@@ -235,6 +236,7 @@ export async function apply(ctx: Context, config: Config = {}) {
   const creations = new CreationRepository(storage.db)
   const settings = new SettingsRepository(storage.db)
   const assets = new AssetRepository(storage.db, storage.paths)
+  const diehao = new DiehaoBatch(settings, assets, storage.paths.root)
   const templates = new TemplateRepository(storage.db)
 
   // 幂等地把内置情侣漫画参考图写入素材库，并回填模板封面。
@@ -1471,7 +1473,7 @@ export async function apply(ctx: Context, config: Config = {}) {
     )
 
     registerApiRoutes(
-      { creations, settings, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageLifecycle, openmontageBackups, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm, openmontageResourceGuard, openmontageDiagnostics },
+      { creations, settings, diehao, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageLifecycle, openmontageBackups, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm, openmontageResourceGuard, openmontageDiagnostics },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({
@@ -1540,6 +1542,7 @@ export async function apply(ctx: Context, config: Config = {}) {
   comics.reconcile()
   gzh.reconcile()
   generationQueue.start()
+  diehao.recover()
   storybooks.reconcile()
   comics.reconcile()
   gzh.reconcile()
@@ -1548,6 +1551,7 @@ export async function apply(ctx: Context, config: Config = {}) {
   ctx.effect(() => () => {
     gzh.stopLocalScheduler()
     generationQueue.stop()
+    diehao.dispose()
     detachOpenMontageStageQueue?.()
     for (const dispose of disposers.reverse()) {
       try {
