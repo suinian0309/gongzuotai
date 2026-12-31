@@ -1,17 +1,19 @@
 import {useEffect,useRef,useState} from 'react'
 import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,Folder,Key,SquaresFour,ListChecks,BookOpen,Plus,Stack,ChartBar,CaretRight,CheckCircle,MagnifyingGlass,CirclesFour} from '@phosphor-icons/react'
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
-import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
+import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,normalizeWorkspace,type Workspace,type WorkspaceHostTransport,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {PromptGallery} from './PromptGallery'
 import {MaterialPicker} from './MaterialPicker'
 import {materialReference,materialSource,detectMaterialMime,fitEditorMaterial} from './materials'
 import {BatchPanel,type BatchDraftItem} from './BatchPanel'
-import {enqueueBatchJobs,getNextBatchJob,startBatchJob,settleBatchJob,interruptBatchJob,cancelBatchJob,retryBatchJob,removeBatchJob,type BatchQueue,type BatchJobInput,type BatchTarget} from './batchQueue'
+import {enqueueBatchJobs,getNextBatchJob,startBatchJob,settleBatchJob,interruptBatchJob,cancelBatchJob,retryBatchJob,removeBatchJob,recoverBatchQueue,submitBatchVideo,updateBatchVideoStatus,settleBatchVideo,type BatchJob,type BatchQueue,type BatchJobInput,type BatchTarget} from './batchQueue'
 import {listEditorTargets,applyEditorResult} from './editorTargets'
 import {listEcomTargets,applyEcomResult} from './editors/ecomTargets'
-import {AccountPanel} from './AccountPanel'
+import {listStoryboardTargets,applyStoryboardVideoResult} from './editors/storyboardTargets'
+import {AccountPanel,type DshAccountTransport} from './AccountPanel'
+import {downloadEditorFile} from './editors/downloadEditorFile'
 import sheet from './templates.png?inline'
 import css from './studio.css?raw'
 
@@ -54,7 +56,7 @@ function toReference(file:File):Promise<Reference>{
 }
 function workID(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}
 function when(t:number){return new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
-export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>void}){
+export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;legacy?:(kind?:string)=>void;workspaceHost?:WorkspaceHostTransport;accountHost?:DshAccountTransport}){
   const [page,go]=useState(0),[hero,slide]=useState(0),[preset,setPreset]=useState(0)
   const [key,setKey]=useState(''),[models,setModels]=useState<string[]>([])
   const [chosen,choose]=useState<Record<number,string>>({}),[size,setSize]=useState('1536x1024')
@@ -71,20 +73,57 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
   const [gallery,showGallery]=useState(false),[mobileMenu,setMobileMenu]=useState(false)
   const [back,returnTo]=useState(0)
   const [batchQueue,setBatchQueue]=useState<BatchQueue>([]),[batchDraft,setBatchDraft]=useState<BatchDraftItem[]>([]),[batchRunning,setBatchRunning]=useState(false)
+  const [batchPolling,setBatchPolling]=useState(false)
   const [materialPicking,setMaterialPicking]=useState(false),[editorMaterial,setEditorMaterial]=useState<{projectId:string;target:BatchDraftItem}>(),[editorReload,setEditorReload]=useState(0)
   const queueRef=useRef<BatchQueue>([]),pauseBatch=useRef(false)
+  const hostRevision=useRef(0),hostBlocked=useRef(false),hostWriting=useRef<Promise<void>>(Promise.resolve())
   const live=useRef({works,projects,logs,task});live.current={works,projects,logs,task}
   const locked=useRef(false); const fileInput=useRef<HTMLInputElement>(null)
   useEffect(()=>{
     let alive=true
-    loadWorkspace().then(raw=>{if(alive){const w=restoreWorkspace(raw);save(w.works);setTask(w.task);setProjects(w.projects);setLogs(w.logs);queueRef.current=w.batchQueue||[];setBatchQueue(queueRef.current);setStorageReady(true)}})
+    async function restore(){
+      if(!workspaceHost)return loadWorkspace()
+      try{
+        const host=await workspaceHost.get()
+        if(host.schema!==1||!Number.isSafeInteger(host.revision)||host.revision<0)throw Error('Host工作区版本无效')
+        hostRevision.current=host.revision
+        // First use copies the original browser project into an empty Host only. It never overwrites a nonempty Host.
+        return host.revision===0?await loadWorkspace():normalizeWorkspace(host.workspace)
+      }catch{
+        hostBlocked.current=true
+        if(alive)setStorageWarning('Host工作区不可用。已保留浏览器/恢复副本，批量收费请求暂停；请另行核对Host连接。')
+        const recovery=await loadWorkspace('host-recovery')
+        return recovery.projects.length||recovery.works.length||recovery.batchQueue?.length?recovery:loadWorkspace()
+      }
+    }
+    restore().then(raw=>{if(alive){const w=workspaceHost&&!hostBlocked.current&&hostRevision.current>0?raw:restoreWorkspace(raw);save(w.works);setTask(w.task);setProjects(w.projects);setLogs(w.logs);queueRef.current=w.batchQueue||[];setBatchQueue(queueRef.current);setStorageReady(true)}})
       .catch(()=>{if(alive)setStorageWarning('本地作品库不可用，本次结果仅保存在当前会话。')})
       .finally(()=>{if(alive)setLoaded(true)})
     return ()=>{alive=false}
   },[])
   useEffect(()=>{
-    if(loaded&&storageReady)saveWorkspace({works,task,projects,logs,batchQueue}).catch(()=>setStorageWarning('本地保存失败，请及时导出重要作品；已有作品不会被清空。'))
+    if(loaded&&storageReady)persistWorkspace({...live.current,batchQueue:queueRef.current}).catch(()=>setStorageWarning('本地保存失败，请及时导出重要作品；已有作品不会被清空。'))
   },[works,task,projects,logs,batchQueue,loaded,storageReady])
+  function persistWorkspace(value:Workspace):Promise<void>{
+    if(!workspaceHost)return saveWorkspace(value)
+    const snapshot=normalizeWorkspace(value)
+    const operation=hostWriting.current.catch(()=>{}).then(async()=>{
+      if(hostBlocked.current){await saveWorkspace(snapshot,'host-recovery');throw Error('Host工作区未就绪')}
+      try{
+        const record=await workspaceHost.save(hostRevision.current,snapshot)
+        if(record.schema!==1||record.revision!==hostRevision.current+1)throw Error('Host工作区版本冲突')
+        hostRevision.current=record.revision
+      }catch(e){
+        hostBlocked.current=true
+        // A separate recovery record preserves the old IndexedDB workspace and prevents silent overwrite after a conflict.
+        await saveWorkspace(snapshot,'host-recovery').catch(()=>{})
+        setStorageWarning('Host工作区保存冲突或失败，已尝试保留独立恢复副本，禁止后续批量提交；请核对最新Host版本。')
+        throw e
+      }
+    })
+    hostWriting.current=operation.catch(()=>{})
+    return operation
+  }
   const prompt=prompts[page]||'',model=chosen[page]||'',dark=page===1||page===2
   const visibleModels=allModels?models:modelsForPage(models,page)
   const projectOf=(id?:string)=>projects.find(p=>p.id===id)
@@ -205,11 +244,11 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
     const p=editorMaterial?.projectId||stageLink?.projectId;const tagged=p?{...w,link:{projectId:p,stageId:'material'}}:w
     const next=[tagged,...live.current.works];live.current={...live.current,works:next};save(next)
   }
-  function allTargets(p:StudioProject){return p.type==='ecom'?listEcomTargets(p):listEditorTargets(p)}
-  function stageFor(p:StudioProject){return ({comic:'panel',storybook:'illustration',graphic:'page',ecom:'hero'} as Record<string,string>)[p.type]}
-  function prepareProjectBatch(projectId:string,targets:readonly {slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string}[]){
+  function allTargets(p:StudioProject){return p.type==='ecom'?listEcomTargets(p):p.type==='video'?listStoryboardTargets(p):listEditorTargets(p)}
+  function stageFor(p:StudioProject){return ({comic:'panel',storybook:'illustration',graphic:'page',ecom:'hero',video:'clip'} as Record<string,string>)[p.type]}
+  function prepareProjectBatch(projectId:string,targets:readonly {slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string;kind?:'video'}[]){
     const p=projectOf(projectId);if(!p)return
-    setBatchDraft(targets.map(t=>({...t,projectId,stageId:stageFor(p),kind:'image' as const})));open(7)
+    setBatchDraft(targets.map(t=>({...t,projectId,stageId:stageFor(p),kind:t.kind==='video'?'video' as const:'image' as const})));open(7)
   }
   function prepareEditorMaterial(projectId:string,target:{slotId:string;slotKind:string;fingerprint:string;prompt:string;label:string;reference?:string}){
     setEditorMaterial({projectId,target:{...target,projectId,kind:'image'}})
@@ -243,16 +282,16 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
     }catch(e){say(e instanceof Error?e.message:'未能加入队列')}
   }
   async function runBatchQueue(){
-    if(locked.current||!loaded||!storageReady||!key||!models.length||!getNextBatchJob(queueRef.current)){say('请先连接模型并确认本地存储可用');return}
+    if(locked.current||!loaded||!storageReady||hostBlocked.current||!key||!models.length||!getNextBatchJob(queueRef.current)){say('请先连接模型并确认本地存储可用');return}
     const pending=queueRef.current.filter(j=>j.status==='queued')
     if(!window.confirm('即将顺序提交最多 '+pending.length+' 项请求，实际调用可能产生费用。任务不会自动重试，确认启动？'))return
     locked.current=true;pauseBatch.current=false;setBatchRunning(true);wait(true);say('')
-    const persist=()=>saveWorkspace({...live.current,batchQueue:queueRef.current})
+    const persist=()=>persistWorkspace({...live.current,batchQueue:queueRef.current})
     try{
       while(!pauseBatch.current){
         const job=getNextBatchJob(queueRef.current);if(!job)break
         if(live.current.works.length>=maxWorks){say('素材库容量已满，队列已暂停');break}
-        if(!models.includes(job.model)||job.kind==='video'){say('有任务模型不再授权或类型尚不支持批量运行，请核对队列');break}
+        if(!models.includes(job.model)){say('有任务模型不再授权或类型尚不支持批量运行，请核对队列');break}
         const target=job.target,project=target?live.current.projects.find(p=>p.id===target.projectId):undefined
         if(target&&(!project||(target.slotId&&!allTargets(project).some(t=>t.slotId===target.slotId&&t.slotKind===target.slotKind&&t.fingerprint===target.slotFingerprint)))){
           changeQueue(cancelBatchJob(queueRef.current,job.id));await persist();say('已跳过删除或已修改的回填目标，未提交请求');continue
@@ -262,6 +301,22 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
         changeQueue(startBatchJob(queueRef.current,job.id));const attempt=job.attempt+1
         try{await persist()}catch{changeQueue(interruptBatchJob(queueRef.current,job.id,'本地保存失败，未发送请求',attempt));say('本地队列保存失败，停止发送');break}
         try{
+          if(job.kind==='video'){
+            const result=await send({op:'video',key,body:{model:job.model,prompt:job.prompt}})
+            if(result.error)throw Error('上游提交响应异常，请核对消费；不会重复提交')
+            if(result.id&&validTaskID(result.id)){
+              changeQueue(submitBatchVideo(queueRef.current,job.id,result.id,result.status||'queued',attempt))
+              await persist()
+              const pendingJob=queueRef.current.find(j=>j.id===job.id)!
+              await acceptVideoStatus(pendingJob,result)
+              if(queueRef.current.some(j=>j.id===job.id&&j.status==='waiting'))setBatchPolling(true)
+              continue
+            }
+            const source=result.video_url||result.url||result.data?.[0]?.url
+            if(source){await archiveBatchVideo(job,source);continue}
+            if(result.status&&failedStatus(result.status)){changeQueue(settleBatchJob(queueRef.current,job.id,{error:'服务确认视频失败'},attempt));await persist();continue}
+            throw Error('未收到有效上游视频任务ID，结果未知')
+          }
           const result=job.kind==='chat'?await send({op:'chat',key,body:{model:job.model,messages:[{role:'user',content:job.prompt}],stream:false}}):
             await send({op:ref?'edit':'image',key,body:{model:job.model,prompt:job.prompt,size:'1024x1024',n:1,response_format:'b64_json'},...(ref?{images:[{name:'reference',type:ref.type,base64:ref.base64}]}:{})})
           if(result.error)throw Error('服务未返回正常结果，请先核对请求与消费')
@@ -293,6 +348,63 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
       }
     }catch(e){say(e instanceof Error?e.message:'队列已停止')}finally{locked.current=false;wait(false);setBatchRunning(false);pauseBatch.current=false}
   }
+  async function archiveBatchVideo(job:BatchJob,source:string){
+    if(live.current.works.length>=maxWorks)throw Error('素材库已满，保留上游任务ID')
+    const target=job.target,link=target?.stageId?{projectId:target.projectId,stageId:target.stageId}:undefined
+    const work:Work={id:workID(),createdAt:Date.now(),kind:2,prompt:job.prompt,source:safeMedia(source,2),...(link?{link}:{})}
+    if(!validWork(work))throw Error('视频超过本地容量或格式不支持，保留上游任务ID')
+    let filled=false
+    const projects=live.current.projects.map(p=>{
+      if(!target||p.id!==target.projectId)return p
+      let next=target.slotId&&target.slotKind==='storyboard-clip'&&target.slotFingerprint?applyStoryboardVideoResult(p,{slotId:target.slotId,slotKind:'storyboard-clip',fingerprint:target.slotFingerprint},work.id):p
+      filled=next!==p
+      const stage=next.stages.find(s=>s.id===target.stageId)
+      if(stage)next=updateProjectStage(next,stage.id,{workIds:[...new Set([...stage.workIds,work.id])]})
+      return next
+    })
+    const nextWorks=[work,...live.current.works]
+    const current=queueRef.current.find(j=>j.id===job.id);if(!current||current.status!=='waiting'&&current.status!=='running')return
+    const nextQueue=current.remoteId?settleBatchVideo(queueRef.current,current.id,current.remoteId,{workId:work.id}):settleBatchJob(queueRef.current,current.id,{workId:work.id},current.attempt)
+    if(nextQueue===queueRef.current)throw Error('视频状态尚未确认完成')
+    live.current={...live.current,works:nextWorks,projects};save(nextWorks);setProjects(projects);changeQueue(nextQueue)
+    await persistWorkspace({...live.current,batchQueue:queueRef.current})
+    say(filled?'视频已归档到目标分镜':'视频结果已归档到作品库，原槽位缺失或发生修改未覆盖')
+  }
+  async function acceptVideoStatus(job:BatchJob,result:Result){
+    if(!job.remoteId)throw Error('找不到已预存的远端ID')
+    if(result.id&&result.id!==job.remoteId)throw Error('上游响应任务标识不一致')
+    if(result.error)throw Error('本次上游查询未获得有效状态，不会重发')
+    const source=result.video_url||result.url||result.data?.[0]?.url
+    const status=(result.status||job.remoteStatus||'queued').toLowerCase()
+    const terminal=['failed','error','canceled','cancelled','expired','rejected'].includes(status)
+    const nextStatus=terminal?status:source?'completed':status
+    changeQueue(updateBatchVideoStatus(queueRef.current,job.id,job.remoteId,nextStatus))
+    await persistWorkspace({...live.current,batchQueue:queueRef.current})
+    if(terminal){changeQueue(settleBatchVideo(queueRef.current,job.id,job.remoteId,{error:'服务已确认任务终止'}));await persistWorkspace({...live.current,batchQueue:queueRef.current});return}
+    if(source||completedStatus(status)){
+      const file=source||(await send({op:'content',key,id:job.remoteId})).url
+      if(!file)throw Error('视频尚未取回；只保留远端ID等待查询')
+      await archiveBatchVideo(job,file)
+    }
+  }
+  async function queryBatchVideos(){
+    if(locked.current||!key||!loaded||hostBlocked.current)return
+    const jobs=queueRef.current.filter(j=>j.status==='waiting'&&j.kind==='video'&&j.remoteId)
+    if(!jobs.length){setBatchPolling(false);return}
+    locked.current=true;wait(true)
+    try{
+      for(const job of jobs){
+        if(hostBlocked.current)break
+        try{await acceptVideoStatus(job,await send({op:'status',key,id:job.remoteId}))}
+        catch{setBatchPolling(false);say('本次视频查询或保存失败，已保留原远端任务ID，不重复提交');break}
+      }
+    }finally{locked.current=false;wait(false)}
+  }
+  useEffect(()=>{
+    if(!batchPolling||!loaded||!key||busy||hostBlocked.current||!batchQueue.some(j=>j.status==='waiting'))return
+    const timer=setTimeout(()=>void queryBatchVideos(),8000)
+    return ()=>clearTimeout(timer)
+  },[batchPolling,batchQueue,busy,key,loaded])
   function navItem(i:number,label=titles[i]){
     const Icon=icons[i]
     return <button disabled={busy} key={i} className={!gallery&&page===i?'sel':''} onClick={()=>open(i)}><Icon size={20}/><span>{label}</span></button>
@@ -395,7 +507,7 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
     </div>}
     {page===6&&legacy&&projectOf(activeId)&&<button className="ks-context" disabled={busy} title="原版工坊使用独立项目与后端设置" onClick={()=>legacy(projectOf(activeId)?.type)}>进入原版{workflowTemplates.find(w=>w.type===projectOf(activeId)?.type)?.title} · 独立项目 <ArrowRight/></button>}
     {page===6&&editorMaterial&&<section className="ks-manager"><button onClick={()=>setEditorMaterial(undefined)}>返回编辑器</button><h3>选择回填素材：{editorMaterial.target.label}</h3><MaterialPicker works={works} projects={projects} activeProjectId={editorMaterial.projectId} disabled={busy} onImport={archiveMaterial} onSelect={useEditorMaterial}/></section>}
-    {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onSelect={setActiveId} onCreate={createProject}
+    {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onOpenClip={id=>{const w=works.find(w=>w.id===id&&w.kind===2);if(w)openWork(w);else say('作品已从素材库移除')}} onSelect={setActiveId} onCreate={createProject}
       onDocument={(id,document)=>setProjects(old=>old.map(p=>p.id===id?updateProjectDocument(p,document):p))}
       onRename={(id,title)=>setProjects(old=>old.map(p=>p.id===id?{...p,title,updatedAt:Date.now()}:p))}
       onPrompt={(id,stageId,text)=>changeStage(id,stageId,{prompt:text})}
@@ -408,13 +520,14 @@ export function Studio({send,legacy}:{send:Transport;legacy?:(kind?:string)=>voi
     {page===4&&<div className="ks-manager"><MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy||works.length>=maxWorks} onImport={archiveMaterial} onSelect={w=>{open(1);const ref=materialReference(w);if(ref)setReferences([ref])}}/><div className="ks-section-head"><div><small>ASSET LIBRARY</small><h2>本地作品库</h2><p>跨项目浏览、筛选及导出；媒体链接可能过期。</p></div><button className="ks-action" onClick={()=>open(6)}><Plus/>新建项目</button></div>
       <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索作品" placeholder="搜索作品内容" value={assetQuery} onChange={e=>setAssetQuery(e.target.value)}/></label><select aria-label="作品类型" value={assetKind} onChange={e=>setAssetKind(Number(e.target.value))}><option value={0}>全部类型</option><option value={1}>图片</option><option value={2}>视频</option><option value={3}>写作</option></select><select aria-label="项目筛选" value={assetProject} onChange={e=>setAssetProject(e.target.value)}><option value="">所有项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
       <p>{assets.length} 项作品 · 本地保存，不保存 API Key</p>{!loaded&&<p>正在读取本地作品…</p>}{loaded&&!assets.length&&<div className="ks-empty"><Folder size={48}/><h3>没有符合条件的作品</h3><p>从工坊开始创作，生成的内容会出现在这里。</p></div>}{renderWorks(assets)}</div>}
-    {page===7&&<div className="ks-manager"><BatchPanel queue={batchQueue} draft={batchDraft} models={models} works={works} projects={projects} running={batchRunning} busy={busy} onEnqueue={enqueueDraft} onClear={()=>setBatchDraft([])} onStart={()=>void runBatchQueue()} onPause={()=>{pauseBatch.current=true;say('当前请求结束后停止派发')}} onCancel={id=>changeQueue(cancelBatchJob(queueRef.current,id))} onRetry={id=>{if(window.confirm('先核对上一次请求及费用，明确确认后重新入队？不会立即提交。'))changeQueue(retryBatchJob(queueRef.current,id))}} onRemove={id=>changeQueue(removeBatchJob(queueRef.current,id))} onOpen={openWork} onImport={archiveMaterial} onConnect={connect}/><div className="ks-section-head"><div><small>TASK MONITOR</small><h2>生成任务中心</h2><p>本地请求日志与待恢复的视频任务；不包含账单或真实上游余额。</p></div><button onClick={()=>open(2)}>视频工作台 <ArrowRight/></button></div>
+    {page===7&&<div className="ks-manager"><BatchPanel queue={batchQueue} draft={batchDraft} models={models} works={works} projects={projects} running={batchRunning} busy={busy} onEnqueue={enqueueDraft} onClear={()=>setBatchDraft([])} polling={batchPolling} onQuery={()=>void queryBatchVideos()} onTogglePolling={()=>setBatchPolling(v=>!v)} onStart={()=>void runBatchQueue()} onPause={()=>{pauseBatch.current=true;setBatchPolling(false);say('当前请求结束后停止派发')}} onCancel={id=>changeQueue(cancelBatchJob(queueRef.current,id))} onRetry={id=>{if(window.confirm('先核对上一次请求及费用，明确确认后重新入队？不会立即提交。'))changeQueue(retryBatchJob(queueRef.current,id))}} onRecover={()=>{if(window.confirm('确认其他工作台均已关闭、没有活跃提交，并已核对远端结果？将本地运行中记录转为结果未知，不会自动重发。'))changeQueue(recoverBatchQueue(queueRef.current))}} onRemove={id=>changeQueue(removeBatchJob(queueRef.current,id))} onOpen={openWork} onImport={archiveMaterial} onConnect={connect}/><div className="ks-section-head"><div><small>TASK MONITOR</small><h2>生成任务中心</h2><p>本地请求日志与待恢复的视频任务；不包含账单或真实上游余额。</p></div><button onClick={()=>open(2)}>视频工作台 <ArrowRight/></button></div>
       {task&&<div className="ks-active-job"><VideoCamera size={28}/><div><b>待完成视频任务</b><small>{task.id} · {task.status} · {tracking?'轮询中':'暂停'}</small></div><button className="ks-action" onClick={()=>open(2)}>查看 / 恢复</button></div>}
       <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索任务" placeholder="搜索提示词或模型" value={logQuery} onChange={e=>setLogQuery(e.target.value)}/></label><select aria-label="任务状态" value={logFilter} onChange={e=>setLogFilter(e.target.value)}><option value="">全部状态</option>{Object.entries(statusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
       {!history.length&&<div className="ks-empty"><ListChecks size={48}/><h3>暂无任务记录</h3><p>每次显式发送生成请求后，这里将记录实际处理状态。</p></div>}
       {history.map(l=><div className="ks-log-row" key={l.id}><span className={'ks-tag '+l.status}>{statusLabels[l.status]}</span><div><b>{l.prompt.slice(0,80)}</b><small>{titles[l.kind]} · {l.model} · {when(l.createdAt)}{l.link?' · '+(projectOf(l.link.projectId)?.title||'已删除项目'):''}</small>{l.message&&<p>{l.message}</p>}</div>{l.workId&&works.some(w=>w.id===l.workId)&&<button onClick={()=>openWork(works.find(w=>w.id===l.workId)!)}>结果 <ArrowRight/></button>}</div>)}</div>}
     {page===5&&<div className="ks-manager ks-settings"><button disabled={busy} onClick={()=>open(back,true)}><ArrowLeft/>返回</button><div className="ks-section-head"><div><small>CONNECTION & MODELS</small><h2>连接 Kejicode</h2><p>统一网关 · 模型分类 · 会话密钥</p></div></div>
-      <AccountPanel disabled={busy}/>
+      <AccountPanel disabled={busy} dsh={accountHost}/>
+      {workspaceHost&&<section className="ks-settings-panel"><h3>Host 工作区存储</h3><p>{hostBlocked.current?'Host 版本冲突或不可用；批量收费请求暂停，仍保留独立浏览器恢复副本。':'现有认证 Host 的版本化 SQLite 存储。浏览器旧工作区保留。'}</p><button disabled={busy} onClick={()=>void loadWorkspace('host-recovery').then(w=>downloadEditorFile(new Blob([JSON.stringify(w)],{type:'application/json'}),'KejicodeStudio-host-recovery.json')).catch(()=>say('无法导出恢复副本'))}>导出本地 Host 恢复副本 JSON</button><small>该副本只供人工核对和恢复，不自动覆盖 Host 数据。</small></section>}
       <div className="ks-settings-panel"><b>网关接入</b><p>{endpoint||'构建未设置网关地址'}</p>
       <label>API Key<input type="password" disabled={busy} autoComplete="off" value={key} onChange={e=>{setKey(e.target.value.trim());setModels([]);choose({});setTracking(false);say('')}}/></label>
       {key&&<button disabled={busy} onClick={()=>{setKey('');choose({});setTracking(false);setModels([]);say('已清除会话密钥')}}>清除密钥</button>}

@@ -89,3 +89,7 @@ Windows 免安装入口：`.artifacts/professional-windows-r2/Kejicode Studio.ex
 ## 9. P2 第一批功能开发（2026-12-31）
 
 基线已包含上游v0.5.6与P1b，最新新增共享素材选择、项目稳定目标/回填、漫画/童书/图文批量缺图、商品五套图、持久化用户确认后派发的图片/文字队列，以及 B 原生 Windows 账户只读 OAuth/余额面板。用户明确要求先开发后验证。本轮不做全面联调或打包，详细范围、限制与下一步见 [P2_HANDOFF.md](P2_HANDOFF.md)。剩余：统一原Host/SQLite、异步视频批队列、Muse与其余原版功能、图文图片ZIP、Android和DSH账户回调、三端运行验证。
+
+### P2 第二批（源代码阶段）
+
+继续接续 ab40b67：新增上游异步视频ID持久化、显式GET查询与分镜作品ID回填；接入 DSH 现有认证Host的专用SQLite版本化工作区、CAS冲突及独立本地恢复副本；DSH B OAuth在明确本机Origin+Host信任门禁下启用，Android待站点验证专属 HTTPS App Link，目前禁用。边界与下一步见 [P2_HANDOFF.md](P2_HANDOFF.md) 和 [ANDROID_OAUTH.md](ANDROID_OAUTH.md)。不改站点、不触发真实付费，不将源代码check称为三端验收。

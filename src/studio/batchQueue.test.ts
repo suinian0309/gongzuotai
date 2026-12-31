@@ -1,5 +1,5 @@
 import {describe,test,expect} from 'vitest'
-import {batchQueueCounts,cancelBatchJob,enqueueBatchJobs,getNextBatchJob,interruptBatchJob,maxBatchJobs,normalizeBatchQueue,recoverBatchQueue,removeBatchJob,retryBatchJob,settleBatchJob,startBatchJob,validBatchReference,type BatchJobInput} from './batchQueue'
+import {batchQueueCounts,cancelBatchJob,enqueueBatchJobs,getNextBatchJob,getPendingBatchVideos,interruptBatchJob,maxBatchJobs,normalizeBatchQueue,recoverBatchQueue,removeBatchJob,retryBatchJob,settleBatchJob,settleBatchVideo,startBatchJob,submitBatchVideo,updateBatchVideoStatus,validBatchReference,type BatchJobInput} from './batchQueue'
 const IMAGE='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvGyAAAAABJRU5ErkJggg=='
 const one:BatchJobInput={id:'one',kind:'image',prompt:'第一格',model:'image-model',target:{projectId:'p1',stageId:'s1',slotId:'slot-1',slotKind:'comic-panel',slotFingerprint:'sha256-example'},reference:IMAGE}
 const two:BatchJobInput={id:'two',kind:'image',prompt:'第二格',model:'image-model',target:{projectId:'p1',slotId:'slot-2'},referenceWorkId:'work-1'}
@@ -76,5 +76,59 @@ describe('local persistent batch queue',()=>{
     expect(q).toHaveLength(maxBatchJobs)
     expect(()=>enqueueBatchJobs(q,[one],101)).toThrow()
     expect(()=>enqueueBatchJobs([], [one,one],100)).toThrow()
+  })
+})
+
+const video:BatchJobInput={id:'video',kind:'video',prompt:'视频镜头',model:'video-model'}
+describe('asynchronous video queue',()=>{
+  test('persist provider ID before releasing submission slot; restart polls GET and does not start the accepted job',()=>{
+    let q=startBatchJob(enqueueBatchJobs([], [video,one],100),'video',101)
+    q=submitBatchVideo(q,'video','provider_task_42','queued',1,102)
+    expect(q[0]).toMatchObject({status:'waiting',remoteId:'provider_task_42',remoteStatus:'queued'})
+    expect(getNextBatchJob(q)?.id).toBe('one')
+    expect(startBatchJob(q,'video',103)).toBe(q)
+    expect(retryBatchJob(q,'video',104)).toBe(q)
+    expect(cancelBatchJob(q,'video',105)).toBe(q)
+    expect(removeBatchJob(q,'video')).toHaveLength(2)
+    const recovered=recoverBatchQueue(normalizeBatchQueue(JSON.parse(JSON.stringify(q))),106)
+    expect(getPendingBatchVideos(recovered)[0]).toMatchObject({remoteId:'provider_task_42',status:'waiting'})
+    expect(getNextBatchJob(recovered)?.id).toBe('one')
+    expect(batchQueueCounts(recovered).waiting).toBe(1)
+  })
+  test('status and content errors leave a known ID waiting; completed result only settles exact ID after confirmed status',()=>{
+    let q=submitBatchVideo(startBatchJob(enqueueBatchJobs([], [video],100),'video',101),'video','remote-42','processing',1,102)
+    q=interruptBatchJob(q,'video','network timeout',1,103)
+    expect(q[0]).toMatchObject({status:'waiting',remoteId:'remote-42'})
+    expect(settleBatchVideo(q,'video','unrelated',{workId:'wrong'},104)).toBe(q)
+    expect(settleBatchVideo(q,'video','remote-42',{workId:'too-early'},104)).toBe(q)
+    q=updateBatchVideoStatus(q,'video','remote-42','completed',105)
+    expect(updateBatchVideoStatus(q,'video','remote-42','queued',106)).toBe(q)
+    q=settleBatchVideo(q,'video','remote-42',{error:'content GET timeout'},107)
+    expect(q[0].status).toBe('waiting')
+    expect(retryBatchJob(q,'video',108)).toBe(q)
+    q=settleBatchVideo(q,'video','remote-42',{workId:'video-result'},109)
+    expect(q[0]).toMatchObject({status:'succeeded',remoteId:'remote-42',result:{workId:'video-result'}})
+  })
+  test('provider-confirmed terminal failure can explicitly retry, not uncertainty before receiving an ID',()=>{
+    let q=startBatchJob(enqueueBatchJobs([], [video],100),'video',101)
+    const uncertain=settleBatchJob(q,'video',{error:'POST connection closed'},1,102)
+    expect(uncertain[0].status).toBe('interrupted')
+    expect(retryBatchJob(uncertain,'video',103)).toBe(uncertain)
+    expect(retryBatchJob(recoverBatchQueue(q,104),'video',105)[0].status).toBe('interrupted')
+    q=submitBatchVideo(q,'video','remote-42','processing',1,106)
+    expect(settleBatchVideo(q,'video','remote-42',{error:'server error'},107)[0].status).toBe('waiting')
+    q=updateBatchVideoStatus(q,'video','remote-42','failed',108)
+    q=settleBatchVideo(q,'video','remote-42',{error:'provider rejected generation'},109)
+    expect(q[0]).toMatchObject({status:'failed',remoteId:'remote-42'})
+    expect(retryBatchJob(q,'video',110)[0]).toMatchObject({status:'queued',remoteId:undefined,remoteStatus:undefined,attempt:1})
+  })
+  test('corrupt or repeated known ID cannot be dispatched as new payment',()=>{
+    const [job]=enqueueBatchJobs([], [video],100)
+    const q=normalizeBatchQueue([{...job,status:'queued',remoteId:'already-submitted'},{...job,id:'second',status:'queued',remoteId:'already-submitted'}])
+    expect(q[0]).toMatchObject({status:'waiting',remoteId:'already-submitted',attempt:1})
+    expect(q[1]).toMatchObject({status:'interrupted'})
+    expect(q[1].remoteId).toBeUndefined()
+    expect(getNextBatchJob(q)).toBeUndefined()
+    expect(retryBatchJob(q,'second',101)).toBe(q)
   })
 })

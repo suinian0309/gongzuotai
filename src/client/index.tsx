@@ -2,6 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { FilmSlate, Warning } from '@phosphor-icons/react'
 import {useState} from 'react'
 import {Studio} from '../studio/Studio'
+import type {WorkspaceHostTransport,HostWorkspaceRecord} from '../studio/workspace'
+import type {DshAccountTransport,AccountProfile} from '../studio/AccountPanel'
 import {apiFetch} from './app/hostClient/client'
 import type { ComponentType } from 'react'
 import { PaipiangeRoot } from './app/PaipiangeRoot'
@@ -30,6 +32,16 @@ function RootErrorFallback(error: Error, reset: () => void) {
   )
 }
 
+const studioWorkspaceHost:WorkspaceHostTransport={
+  get:()=>apiFetch<HostWorkspaceRecord>('.studio.workspace'),
+  save:(revision,workspace)=>apiFetch<HostWorkspaceRecord>('.studio.workspace',{method:'POST',body:JSON.stringify({revision,workspace})}),
+}
+const studioAccountHost:DshAccountTransport={
+  capability:()=>apiFetch<{available:boolean}>('.studio.account.capability',{method:'POST',body:'{}'}),
+  start:()=>apiFetch('.studio.account.start',{method:'POST',body:'{}'}),
+  profile:flowId=>apiFetch<AccountProfile>('.studio.account.profile',{method:'POST',body:JSON.stringify({flowId})}),
+  logout:flowId=>apiFetch<AccountProfile>('.studio.account.logout',{method:'POST',body:JSON.stringify({flowId})}),
+}
 function PaipiangePanel() {
   const [classic,setClassic]=useState('')
   return (
@@ -42,7 +54,7 @@ function PaipiangePanel() {
           <div style={{flex:1,minHeight:0,overflow:'auto'}}><PaipiangeRoot start={classic}/></div>
         </div>}
         <div style={{display:classic?'none':'contents'}}>
-          <Studio legacy={kind=>setClassic(kind||'home')} send={request=>apiFetch('.studio',{method:'POST',body:JSON.stringify(request)})} />
+          <Studio workspaceHost={studioWorkspaceHost} accountHost={studioAccountHost} legacy={kind=>setClassic(kind||'home')} send={request=>apiFetch('.studio',{method:'POST',body:JSON.stringify(request)})} />
         </div>
       </ErrorBoundary>
     </>

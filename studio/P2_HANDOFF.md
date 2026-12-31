@@ -29,3 +29,11 @@
 2. 完善每个工坊真实 Host 功能：资产目录/SQLite归档、持久化多类型任务队列与视频上游ID轮询/查询恢复、跨设备同步、原版项目与新项目迁移，接入剩余 Muse、原版电商14个AI工具、图文图片ZIP出包及素材细粒度标签。
 3. 完善统一批量执行的合成测试：编辑中修改/删除、刷新或掉线状态未知、结果大图、失败/断流费用核对、清理素材；再执行Windows/DSH/Android模拟器实际入口和真机验证，同时隔离测试目录，并继续保留旧安装包。
 4. 本轮不发布稳定版本，只同步 studio/multiplatform。不得将账号、真实请求内容、令牌、安装包、截图、测试 profile 或任何生产资料提交Git。
+
+## 2026-12-31 第二批功能阶段（接续 ab40b67）
+
+- **异步批量视频：** 自由视频任务、视频分镜当前/全部有效镜头可加入统一队列。每次 POST 之前必须明确启动并保存运行中状态；收到有效上游ID立即保存为 waiting，后续仅 GET 查询状态/内容。重启保留已知ID、不会自动重新提交；用户可明确开启/暂停查询。无ID且提交结果未知的任务禁止自助重试；有ID仅服务确认终止后才允许重新入队。视频结果归档为素材库Work，原分镜仅保存本地作品ID/槽位 revision；稳定镜头ID及内容指纹，用户修改/删除目标后不覆盖。移除素材或恢复旧快照时关联可能失效，查看时提示而不外网取回。
+- **DSH Host SQLite：** 使用原 Host 已认证连接和原 SQLite 实例；专用 studio_workspace_snapshot 表、48MiB上限、schema=1、单行修订号 CAS 并发安全写入，无自动迁移或覆盖原版业务表。旧浏览器 IndexedDB 在首次空Host时复制而非删除，已有 Host 快照优先。冲突/过大/带凭证的签名URL/其他异常拒绝覆盖，保存独立本地恢复副本并暂停新的批量收费请求，可在设置中手工导出恢复JSON。DSH 已知运行中任务不会因为另一客户端打开而自动降级；人工确认旧客户端已关闭后才把未确认请求标为结果未知。尚非原版后台 GenerationQueue 全量接入，不在宿主自动发送模型请求。
+- **DSH 账户：** 接入本地 Host 原生授权服务，明确配置 studioAccountLocalOrigin 为实际经验证的本机 Harness origin（如 http://127.0.0.1:端口；不能照抄未知端口），须原 Host connection trust 成功、socket peer/local loopback、Host/Origin严格一致且无转发头。无配置、无trust、远程访问一律禁用。授权链接固定B https://test.kejicode.cn/app-oauth/authorize，用户显式点击系统浏览器，PKCE及随机state、本地回调48151；profile/usage与登出，不回传token或持久化、不调用付费模型。当前B站点候选仍待部署/注册/验收。
+- **Android：** 候选站点 native public-client 合同仅支持桌面 loopback，Android 未登记已验证 HTTPS App Link，维持明示禁用，保留 API Key 模式、无 WebView 注入/内置密钥或伪造回调。新增平台能力模型和 ANDROID_OAUTH.md，说明另建 native client、实际签名域名验证、系统浏览器与原生会话的合法前提。
+- **下一步仍待开发：** Windows独立端的完整Host/SQLite运行时、与原版项目和资产目录的双向迁移/统一任务服务（不破坏旧数据）、统一自动排产/多素材管理、Muse及其余原版工具；Android真实App Link合同；DSH/Windows/Android实际运行与B只读联调，以及视频模拟/真实请求边界验收。本次只开发、最低编译，不执行B站点、真实账号、付费生成、全面打包或三端运行。

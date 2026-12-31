@@ -5,6 +5,8 @@ export type Work = {kind:1|2|3; prompt:string; source:string; id:string; created
 export type VideoTask = {id:string; prompt:string; model:string; status:string;link?:ProjectLink;logId?:string}
 export type StudioLog = {id:string;kind:1|2|3;model:string;prompt:string;createdAt:number;updatedAt:number;status:'running'|'queued'|'paused'|'done'|'failed'|'interrupted';message?:string;workId?:string;link?:ProjectLink}
 export type Workspace = {works:Work[]; task:VideoTask|null;projects:StudioProject[];logs:StudioLog[];batchQueue?:BatchQueue}
+export type HostWorkspaceRecord={schema:1;revision:number;updatedAt:string|null;workspace:Workspace}
+export type WorkspaceHostTransport={get:()=>Promise<HostWorkspaceRecord>;save:(revision:number,workspace:Workspace)=>Promise<HostWorkspaceRecord>}
 export const validTaskID = (id:string) => /^[a-zA-Z0-9_-]{1,256}$/.test(id)
 export const emptyWorkspace = ():Workspace => ({works:[],task:null,projects:[],logs:[]})
 export const maxWorks=80
@@ -68,11 +70,11 @@ function database():Promise<IDBDatabase>{
   }).catch(e=>{dbPromise=undefined;throw e})
   return dbPromise!
 }
-export async function loadWorkspace():Promise<Workspace>{
+export async function loadWorkspace(recordKey='current'):Promise<Workspace>{
   const db=await database()
   return new Promise((resolve,reject)=>{
     const t=db.transaction('workspace','readonly')
-    const req=t.objectStore('workspace').get('current')
+    const req=t.objectStore('workspace').get(recordKey)
     req.onsuccess=()=>resolve(normalizeWorkspace(req.result))
     req.onerror=()=>reject(req.error||Error('读取本地作品失败'))
   })
@@ -80,7 +82,7 @@ export async function loadWorkspace():Promise<Workspace>{
 // Serialize writes so a slower earlier snapshot never overwrites the latest.
 // Persist only explicit works/task fields: never API keys or settings.
 let pending=Promise.resolve()
-export function saveWorkspace(value:Workspace):Promise<void>{
+export function saveWorkspace(value:Workspace,recordKey='current'):Promise<void>{
   const snapshot=normalizeWorkspace(value)
   const write=async()=>{
     const db=await database()
@@ -89,7 +91,7 @@ export function saveWorkspace(value:Workspace):Promise<void>{
       t.oncomplete=()=>resolve()
       t.onerror=()=>reject(t.error||Error('写入本地作品失败'))
       t.onabort=()=>reject(t.error||Error('写入本地作品中断'))
-      t.objectStore('workspace').put(snapshot,'current')
+      t.objectStore('workspace').put(snapshot,recordKey)
     })
   }
   pending=pending.catch(()=>{}).then(write)

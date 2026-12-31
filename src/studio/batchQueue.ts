@@ -6,7 +6,7 @@
 export const maxBatchJobs = 100
 export const maxBatchReferenceBytes = 4 * 1024 * 1024
 export const maxBatchReferenceChars = 32 * 1024 * 1024
-const statuses = ['queued','running','succeeded','failed','interrupted','canceled'] as const
+const statuses = ['queued','running','waiting','succeeded','failed','interrupted','canceled'] as const
 const kinds = ['image','video','chat'] as const
 export type BatchStatus = typeof statuses[number]
 export type BatchKind = typeof kinds[number]
@@ -21,7 +21,7 @@ export type BatchJobInput = {
 export type BatchJobResult = {workId:string}
 export type BatchJob = Omit<BatchJobInput,'id'> & {
   id:string; status:BatchStatus; createdAt:number; updatedAt:number; attempt:number
-  result?:BatchJobResult; error?:string
+  result?:BatchJobResult; error?:string; remoteId?:string; remoteStatus?:string
 }
 export type BatchQueue = BatchJob[]
 export type BatchOutcome = BatchJobResult | {error:string}
@@ -33,6 +33,13 @@ const validTime=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)
 const validKind=(v:unknown):v is BatchKind=>kinds.some(k=>k===v)
 const validStatus=(v:unknown):v is BatchStatus=>statuses.some(s=>s===v)
 
+/** Provider task IDs must satisfy the same narrow gateway status/content route contract. */
+export const validBatchRemoteId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(v)
+function providerStatus(v:unknown):string|undefined {
+  return typeof v==='string'&&/^[a-zA-Z0-9 _-]{1,64}$/.test(v.trim())?v.trim().toLowerCase():undefined
+}
+export const completedBatchVideoStatus=(v:string|undefined):boolean=>!!v&&['completed','succeeded','success'].includes(v.toLowerCase())
+export const failedBatchVideoStatus=(v:string|undefined):boolean=>!!v&&['failed','cancelled','canceled','expired','error','rejected'].includes(v.toLowerCase())
 export function validBatchReference(v:unknown):v is string {
   if(typeof v!=='string'||v.length>Math.ceil(maxBatchReferenceBytes/3)*4+30)return false
   const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v)
@@ -91,7 +98,7 @@ function makeId():string {
 /** Whitelist fields; reject corrupt job targets/references rather than changing a billable operation. */
 export function normalizeBatchQueue(value:unknown):BatchQueue {
   if(!Array.isArray(value))return []
-  const out:BatchQueue=[],seen=new Set<string>()
+  const out:BatchQueue=[],seen=new Set<string>(),remoteIds=new Set<string>()
   let refs=0
   for(const raw of value){
     if(out.length>=maxBatchJobs)break
@@ -102,13 +109,34 @@ export function normalizeBatchQueue(value:unknown):BatchQueue {
     if(!input)continue
     const result=resultOf(raw.result)
     if(raw.status==='succeeded'&&!result)continue
-    if(raw.status==='running'&&raw.attempt===0)continue
+    if(input.kind!=='video'&&raw.status==='waiting')continue
+    if(raw.remoteId!==undefined&&(input.kind!=='video'||!validBatchRemoteId(raw.remoteId)))continue
+    let status:BatchStatus=raw.status
+    let attempt=raw.attempt
+    let remoteId=validBatchRemoteId(raw.remoteId)?raw.remoteId:undefined
+    let remoteStatus=remoteId?providerStatus(raw.remoteStatus)??'submitted':undefined
+    let error=typeof raw.error==='string'?safeError(raw.error):undefined
+    if(remoteId){
+      attempt=Math.max(1,attempt)
+      if(remoteIds.has(remoteId)){
+        // Never dispatch or associate a duplicate persisted provider ID with a second job.
+        status='interrupted';remoteId=undefined;remoteStatus=undefined;error='远端任务编号重复，必须人工核对'
+      }else{
+        remoteIds.add(remoteId)
+        // A known ID is always queried, never replayed, even from stale/corrupt local status.
+        if(status!=='succeeded'&&!(status==='failed'&&failedBatchVideoStatus(remoteStatus)))status='waiting'
+      }
+    }else if(status==='waiting'){
+      status='interrupted';attempt=Math.max(1,attempt);error='缺少已提交的视频任务编号，必须人工核对，不能重发'
+    }
+    if(status==='running'&&attempt===0)continue
     const size=input.reference?.length??0
     if(refs+size>maxBatchReferenceChars)continue
     refs+=size;seen.add(raw.id)
-    out.push({...input,id:raw.id,status:raw.status,createdAt:raw.createdAt,updatedAt:raw.updatedAt,attempt:raw.attempt,
-      ...(raw.status==='succeeded'&&result?{result}:{}),
-      ...(raw.status==='failed'||raw.status==='interrupted'?{error:safeError(raw.error)}:{})})
+    out.push({...input,id:raw.id,status,createdAt:raw.createdAt,updatedAt:raw.updatedAt,attempt,
+      ...(remoteId?{remoteId,remoteStatus}:{}),
+      ...(status==='succeeded'&&result?{result}:{}),
+      ...(status==='failed'||status==='interrupted'?{error:safeError(error)}:status==='waiting'&&error?{error}:{})})
   }
   return out
 }
@@ -133,7 +161,7 @@ export function enqueueBatchJobs(queue:BatchQueue,inputs:readonly BatchJobInput[
 }
 
 export function getNextBatchJob(queue:BatchQueue):BatchJob|undefined {
-  return queue.some(j=>j.status==='running')?undefined:queue.find(j=>j.status==='queued')
+  return queue.some(j=>j.status==='running')?undefined:queue.find(j=>j.status==='queued'&&!j.remoteId)
 }
 function update(queue:BatchQueue,id:string,fn:(j:BatchJob)=>BatchJob):BatchQueue {
   let changed=false
@@ -145,7 +173,7 @@ function timestamp(job:BatchJob,now:number):number {return validTime(now)?Math.m
 /** Start only a queued job, and only when another is not running. */
 export function startBatchJob(queue:BatchQueue,id:string,now=Date.now()):BatchQueue {
   if(queue.some(j=>j.status==='running'))return queue
-  return update(queue,id,j=>j.status==='queued'&&j.attempt<10000?
+  return update(queue,id,j=>j.status==='queued'&&!j.remoteId&&j.attempt<10000?
     {...j,status:'running',attempt:j.attempt+1,updatedAt:timestamp(j,now),error:undefined,result:undefined}:j)
 }
 
@@ -153,6 +181,11 @@ export function startBatchJob(queue:BatchQueue,id:string,now=Date.now()):BatchQu
 export function settleBatchJob(queue:BatchQueue,id:string,outcome:BatchOutcome,expectedAttempt?:number,now=Date.now()):BatchQueue {
   return update(queue,id,j=>{
     if(j.status!=='running'||(expectedAttempt!==undefined&&j.attempt!==expectedAttempt)||!isRecord(outcome))return j
+    if(j.kind==='video'){
+      // A video POST can have succeeded remotely even if its response failed locally.
+      // Only a confirmed terminal provider status may enable a later video retry.
+      return 'error' in outcome?{...j,status:j.remoteId?'waiting':'interrupted',updatedAt:timestamp(j,now),error:safeError(outcome.error),result:undefined}:j
+    }
     if('error' in outcome)return {...j,status:'failed',updatedAt:timestamp(j,now),error:safeError(outcome.error),result:undefined}
     const result=resultOf(outcome)
     return result?{...j,status:'succeeded',updatedAt:timestamp(j,now),result,error:undefined}:j
@@ -161,33 +194,87 @@ export function settleBatchJob(queue:BatchQueue,id:string,outcome:BatchOutcome,e
 
 /** Unknown remote outcome: preserve it for explicit user investigation, never silently retry. */
 export function interruptBatchJob(queue:BatchQueue,id:string,error:string,expectedAttempt?:number,now=Date.now()):BatchQueue {
-  return update(queue,id,j=>j.status==='running'&&(expectedAttempt===undefined||j.attempt===expectedAttempt)?
-    {...j,status:'interrupted',updatedAt:timestamp(j,now),error:safeError(error),result:undefined}:j)
+  return update(queue,id,j=>(j.status==='running'||j.status==='waiting')&&(expectedAttempt===undefined||j.attempt===expectedAttempt)?
+    {...j,status:j.kind==='video'&&j.remoteId?'waiting':'interrupted',updatedAt:timestamp(j,now),error:safeError(error),result:undefined}:j)
+}
+/**
+ * Persist an accepted provider ID before releasing the single submission slot.
+ * A malformed or duplicate ID leaves no dispatchable retry. Never POST again to discover an ID.
+ */
+export function submitBatchVideo(queue:BatchQueue,id:string,remoteId:string,remoteStatus='submitted',expectedAttempt?:number,now=Date.now()):BatchQueue {
+  return update(queue,id,j=>{
+    if(j.kind!=='video'||j.status!=='running'||j.remoteId||(expectedAttempt!==undefined&&j.attempt!==expectedAttempt))return j
+    if(!validBatchRemoteId(remoteId)||queue.some(other=>other.id!==id&&other.remoteId===remoteId)){
+      return {...j,status:'interrupted',updatedAt:timestamp(j,now),error:'远端任务编号无效或重复，可能已经提交；禁止重发',result:undefined}
+    }
+    return {...j,status:'waiting',remoteId,remoteStatus:providerStatus(remoteStatus)??'submitted',updatedAt:timestamp(j,now),error:undefined,result:undefined}
+  })
+}
+
+/** Pending provider IDs are polled using GET only, independently of queued local submission. */
+export function getPendingBatchVideos(queue:BatchQueue):Array<BatchJob&{remoteId:string}> {
+  return queue.filter((j):j is BatchJob&{remoteId:string}=>j.kind==='video'&&j.status==='waiting'&&validBatchRemoteId(j.remoteId))
+}
+
+/** Terminal provider status is sticky; an older polling response cannot downgrade it. */
+export function updateBatchVideoStatus(queue:BatchQueue,id:string,remoteId:string,remoteStatus:string,now=Date.now(),expectedAttempt?:number):BatchQueue {
+  const next=providerStatus(remoteStatus)
+  if(!validBatchRemoteId(remoteId)||!next)return queue
+  return update(queue,id,j=>{
+    if(j.kind!=='video'||j.status!=='waiting'||j.remoteId!==remoteId||(expectedAttempt!==undefined&&j.attempt!==expectedAttempt))return j
+    if((completedBatchVideoStatus(j.remoteStatus)||failedBatchVideoStatus(j.remoteStatus))&&j.remoteStatus!==next)return j
+    return {...j,remoteStatus:next,updatedAt:timestamp(j,now),error:undefined}
+  })
+}
+
+/**
+ * Settle only an exact known ID with a confirmed terminal provider status.
+ * A content download error after completed status leaves the job waiting for a repeat GET, never a new POST.
+ */
+export function settleBatchVideo(queue:BatchQueue,id:string,remoteId:string,outcome:BatchOutcome,now=Date.now(),expectedAttempt?:number):BatchQueue {
+  if(!validBatchRemoteId(remoteId)||!isRecord(outcome))return queue
+  return update(queue,id,j=>{
+    if(j.kind!=='video'||j.status!=='waiting'||j.remoteId!==remoteId||(expectedAttempt!==undefined&&j.attempt!==expectedAttempt))return j
+    if('error' in outcome){
+      return failedBatchVideoStatus(j.remoteStatus)?{...j,status:'failed',updatedAt:timestamp(j,now),error:safeError(outcome.error),result:undefined}:
+        {...j,error:safeError(outcome.error),updatedAt:timestamp(j,now)}
+    }
+    const result=resultOf(outcome)
+    return result&&completedBatchVideoStatus(j.remoteStatus)?{...j,status:'succeeded',updatedAt:timestamp(j,now),result,error:undefined}:j
+  })
 }
 /** Canceling a queued job is local only; an already running remote generation is not falsely reported canceled. */
 export function cancelBatchJob(queue:BatchQueue,id:string,now=Date.now()):BatchQueue {
-  return update(queue,id,j=>j.status==='queued'?{...j,status:'canceled',updatedAt:timestamp(j,now),error:undefined,result:undefined}:j)
+  return update(queue,id,j=>j.status==='queued'&&!j.remoteId?{...j,status:'canceled',updatedAt:timestamp(j,now),error:undefined,result:undefined}:j)
 }
 
 /** UI must ask the user before replaying an uncertain/failed job. This does not dispatch anything. */
 export function retryBatchJob(queue:BatchQueue,id:string,now=Date.now()):BatchQueue {
-  return update(queue,id,j=>(j.status==='failed'||j.status==='interrupted'||j.status==='canceled')&&j.attempt<10000?
-    {...j,status:'queued',updatedAt:timestamp(j,now),error:undefined,result:undefined}:j)
+  return update(queue,id,j=>{
+    if(j.attempt>=10000)return j
+    const safeVideoRetry=j.kind==='video'&&((j.status==='failed'&&!!j.remoteId&&failedBatchVideoStatus(j.remoteStatus))||
+      (j.status==='canceled'&&!j.remoteId))
+    const safeOtherRetry=j.kind!=='video'&&(j.status==='failed'||j.status==='interrupted'||j.status==='canceled')
+    return safeVideoRetry||safeOtherRetry?{...j,status:'queued',updatedAt:timestamp(j,now),error:undefined,result:undefined,remoteId:undefined,remoteStatus:undefined}:j
+  })
 }
 
 /** Restart preserves queued jobs but turns running jobs into an uncertain non-dispatchable state. */
 export function recoverBatchQueue(queue:BatchQueue,now=Date.now()):BatchQueue {
-  return queue.map(j=>j.status==='running'?{...j,status:'interrupted',updatedAt:timestamp(j,now),
-    error:'上次运行在关闭前未确认结果；不会自动重试，请手动确认后处理',result:undefined}:j)
+  return queue.map(j=>{
+    if(j.kind==='video'&&j.remoteId&&(j.status==='running'||j.status==='queued'||j.status==='waiting'||j.status==='interrupted'))
+      return {...j,status:'waiting',updatedAt:timestamp(j,now),error:j.error}
+    return j.status==='running'||j.status==='waiting'?{...j,status:'interrupted',updatedAt:timestamp(j,now),
+      error:'上次运行在关闭前未确认结果；不会自动重试，请手动确认后处理',result:undefined}:j
+  })
 }
-
 export function batchQueueCounts(queue:BatchQueue):Record<BatchStatus,number> {
-  const counts:Record<BatchStatus,number>={queued:0,running:0,succeeded:0,failed:0,interrupted:0,canceled:0}
+  const counts:Record<BatchStatus,number>={queued:0,running:0,waiting:0,succeeded:0,failed:0,interrupted:0,canceled:0}
   for(const job of queue)counts[job.status]++
   return counts
 }
 
 /** Remove only finished local history; keep queued, in-flight and uncertain jobs by default. */
 export function removeBatchJob(queue:BatchQueue,id:string):BatchQueue {
-  return queue.filter(j=>j.id!==id||j.status==='running'||j.status==='queued'||j.status==='interrupted')
+  return queue.filter(j=>j.id!==id||j.status==='running'||j.status==='queued'||j.status==='waiting'||j.status==='interrupted')
 }

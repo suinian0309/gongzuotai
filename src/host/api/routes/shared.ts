@@ -54,6 +54,7 @@ import type { CatalogService } from '../../catalogs/CatalogService'
  */
 
 export type ApiDeps = {
+  studioWorkspace?: import('../../storage/StudioWorkspaceRepository').StudioWorkspaceRepository
   creations: CreationRepository
   settings: SettingsRepository
   diehao?: import('../../muse/DiehaoBatch').DiehaoBatch

@@ -18,6 +18,7 @@
 
 import {readFile as studioRead} from 'node:fs/promises'
 import {relay,endpoint} from '../../studio/gateway'
+import {StudioWorkspaceConflictError,StudioWorkspaceValidationError} from '../storage/StudioWorkspaceRepository'
 import { registerAssetRoutes } from './routes/assets'
 import { registerContentRoutes } from './routes/content'
 import { registerCreationRoutes } from './routes/creations'
@@ -39,6 +40,20 @@ import type { ApiDeps, RegisterRoute } from './routes/shared'
 export type { ApiDeps, RegisterRoute } from './routes/shared'
 
 export function registerApiRoutes(deps: ApiDeps, register: RegisterRoute) {
+  if(deps.studioWorkspace){
+    register('/api/paipiange.studio.workspace',['GET','POST'],async request=>{
+      const headers={'Cache-Control':'no-store'}
+      try{
+        if(request.method==='GET')return Response.json(deps.studioWorkspace!.get(),{headers})
+        const body=await request.json() as {revision?:unknown;workspace?:unknown}
+        return Response.json(deps.studioWorkspace!.save(body.revision,body.workspace),{headers})
+      }catch(error){
+        if(error instanceof StudioWorkspaceConflictError)return Response.json({error:'工作区版本冲突，请核对最新版本',code:'WORKSPACE_CONFLICT',details:{currentRevision:error.currentRevision}},{status:409,headers})
+        if(error instanceof StudioWorkspaceValidationError)return Response.json({error:'工作区格式或容量不符合Host存储要求，请保留本地恢复副本',code:'WORKSPACE_VALIDATION'},{status:422,headers})
+        return Response.json({error:'工作区读取或保存失败'},{status:500,headers})
+      }
+    })
+  }
   register('/api/paipiange.studio.templates',['GET'],async () => new Response(
     new Uint8Array(await studioRead(new URL('./templates.png',import.meta.url))),
     {headers:{'Content-Type':'image/png'}}

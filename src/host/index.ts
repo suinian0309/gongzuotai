@@ -4,6 +4,8 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs
 import { isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { PaipiangeDatabase } from './storage/database'
+import { StudioWorkspaceRepository } from './storage/StudioWorkspaceRepository'
+import { registerStudioAccountHost } from './studioAccount'
 import { seedCoupleComicAssets, seedTemplateCovers, downloadMissingBuiltinAssets } from './storage/builtinContent'
 import { CreationRepository } from './storage/creationRepository'
 import { SettingsRepository } from './storage/SettingsRepository'
@@ -124,6 +126,8 @@ function resolveLocalBridgeDir(directories: ReturnType<EngineManager['getDirecto
 export const inject = ['webServer', 'connection', 'llm']
 
 export interface Config {
+  /** Explicit local Harness UI origin for B account OAuth; absent disables the native flow. */
+  studioAccountLocalOrigin?: string
   /** Base data directory. The plugin creates a private `paipiange` folder inside it. */
   dataRoot?: string
   /** Absolute path to a PowerShell script that restarts the dsh desktop app. */
@@ -1472,8 +1476,14 @@ export async function apply(ctx: Context, config: Config = {}) {
       }),
     )
 
+    // The new workspace and account bridge are optional. Never disturb the original workshop on failure.
+    let studioWorkspace:StudioWorkspaceRepository|undefined
+    if(trust)try{studioWorkspace=new StudioWorkspaceRepository(storage.db)}catch{/* client preserves a local recovery copy */}
+    try{
+      disposers.push(registerStudioAccountHost({register:(path,handler)=>webServer.register({kind:'exact',path,handler}),localOrigin:config.studioAccountLocalOrigin,isAuthorizedLocalClient:trust?req=>trust(req)===undefined:undefined}))
+    }catch{/* no account route is usable when registration failed */}
     registerApiRoutes(
-      { creations, settings, diehao, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageLifecycle, openmontageBackups, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm, openmontageResourceGuard, openmontageDiagnostics },
+      { studioWorkspace, creations, settings, diehao, assets, templates, inspirations, savedInspirations, publish, exports, tasks, queue: generationQueue, graphicSessions, storybooks, comics, comicRepo, gzh, hotspot, analytics, wechat, buildImageGen, llm: host.llm, openmontageEngine, openmontageInstaller, openmontageRepo, openmontageStageQueue, openmontagePipeline, openmontageWorkspace, openmontageLifecycle, openmontageBackups, openmontageResearch, openmontageProposal, openmontageScript, openmontageScenePlan, openmontageAssets, openmontageEdit, openmontageCompose, openmontageDelivery, openmontageComicMotion, openmontageStorybookMotion, openmontageGithubPromo, openmontageReferenceAnalysis, openmontageScreenDemo, openmontageAnimation, openmontageMediaPipeline, openmontageClipPipeline, openmontageSpokesperson, openmontageLocalizationDub, openmontageLlm, openmontageResourceGuard, openmontageDiagnostics },
       (path, methods, handler) => {
         disposers.push(
           webServer.register({
