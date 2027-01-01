@@ -1,5 +1,4 @@
 .pa-root.ks{--bg:white;--panel:#f4f6fb;--fg:#151b2d;--muted:#657089;--line:#e6eaf3;--blue:#235af9;display:flex;flex-direction:column;height:100dvh;max-height:100%;width:100%;container:studio / inline-size;overflow:hidden;background:var(--bg);color:var(--fg);font:15px/1.55 'Segoe UI','Microsoft Yahei',sans-serif}
-.pa-root.ks.ks-dark{--bg:#101216;--panel:#1a1e25;--line:#303641;--fg:white;--muted:#a5aec0;color-scheme:dark}
 .pa-root.ks *{box-sizing:border-box}
 .pa-root.ks :is(button,input,textarea,select){font:inherit;color:inherit;background:none;border:0;min-height:44px;border-radius:12px;padding:10px 15px}
 .pa-root.ks button{display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;transition:background .15s}
@@ -81,8 +80,7 @@
 .pa-root.ks .ks-work-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}.pa-root.ks .ks-work-row>button:first-child{flex:1;text-align:left}
 
 /* Professional cross-platform workspace shell */
-.pa-root.ks.ks-pro{--bg:#f7f8fc;--panel:#fff;--fg:#222539;--muted:#71788c;--line:#e5e8f0;--blue:#465bd8;font:14px/1.5 'Segoe UI','Microsoft Yahei',sans-serif}
-.pa-root.ks.ks-pro.ks-dark{--bg:#171b23;--panel:#222835;--fg:#e7ebf5;--muted:#a6b0c6;--line:#353e50;color-scheme:dark}
+.pa-root.ks.ks-pro{color-scheme:light;--bg:#f7f8fc;--panel:#fff;--fg:#222539;--muted:#71788c;--line:#e5e8f0;--blue:#465bd8;font:14px/1.5 'Segoe UI','Microsoft Yahei',sans-serif}
 .pa-root.ks.ks-pro button{min-height:36px;border-radius:8px;padding:8px 12px}
 .pa-root.ks.ks-pro :is(input,select,textarea){border-radius:8px}
 .pa-root.ks.ks-pro h1{color:var(--fg);font-size:clamp(24px,2.5cqw,42px);margin:0;letter-spacing:-.8px}
@@ -111,7 +109,6 @@
 .pa-root.ks.ks-pro .ks-sidebar button{width:100%;justify-content:flex-start;gap:11px;padding:9px 12px;color:var(--muted);min-height:43px;background:transparent}
 .pa-root.ks.ks-pro .ks-sidebar button:after,.pa-root.ks.ks-pro .ks-project-sidebar button:after{display:none}
 .pa-root.ks.ks-pro .ks-sidebar button.sel{color:#485ed4;background:#e9edff;font-weight:650}
-.pa-root.ks.ks-pro.ks-dark .ks-sidebar button.sel{color:#b8c5ff;background:#38436d}
 .pa-root.ks.ks-pro .ks-sidebar button:hover{background:#5268df12}
 .pa-root.ks.ks-pro .ks-sidebar-foot{margin-top:auto;padding:14px 8px;font-size:12px;color:var(--muted)}
 .pa-root.ks.ks-pro .ks-sidebar-foot small{display:block;font-size:10px;margin-top:5px}
@@ -268,3 +265,12 @@
 .pa-root.ks.ks-pro .ks-sb :is(.ks-sb-actions,.ks-sb-timeline-track,.ks-sb-list) button{border:1px solid var(--line);border-radius:7px}
 .pa-root.ks.ks-pro .ks-sb .ks-sb-timeline-track button.is-selected{background:#315bd6;color:white}
 .pa-root.ks.ks-pro .ks-sb textarea{height:auto;min-height:64px}
+
+.pa-root.ks .ks-video-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border:1px solid var(--line);border-radius:10px;min-width:0;padding:12px}
+.pa-root.ks .ks-video-settings small,.pa-root.ks .ks-video-settings button{grid-column:1/-1}
+.pa-root.ks .ks-desk textarea{min-height:clamp(220px,43vh,560px);line-height:1.9;padding:18px;background:var(--panel)}
+.pa-root.ks .ks-desk-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block:12px}
+.pa-root.ks .ks-desk-tools span{margin-right:auto;color:var(--muted)}
+.pa-root.ks .ks-inspect{margin:12px 0;background:var(--bg);border-radius:10px;padding:0 14px;overflow-wrap:anywhere}
+.pa-root.ks .ks-inspect summary{cursor:pointer;line-height:44px;color:var(--blue)}
+.pa-root.ks .ks-inspect p{margin:0;padding-bottom:12px}

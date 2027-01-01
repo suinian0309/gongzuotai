@@ -4,6 +4,8 @@ import {endpoint,type Transport,type Result,type RequestData} from './gateway'
 import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,normalizeWorkspace,type Workspace,type WorkspaceHostTransport,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
 import {ProjectWorkspace} from './ProjectWorkspace'
+import {VideoControls,WritingDesk} from './CreationTools'
+import {defaultVideo,imageBody,videoBody} from './creation'
 import {PromptGallery} from './PromptGallery'
 import {MaterialPicker} from './MaterialPicker'
 import {materialReference,materialSource,detectMaterialMime,fitEditorMaterial} from './materials'
@@ -59,6 +61,22 @@ function when(t:number){return new Date(t).toLocaleString('zh-CN',{month:'numeri
 export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;legacy?:(kind?:string)=>void;workspaceHost?:WorkspaceHostTransport;accountHost?:DshAccountTransport}){
   const [page,go]=useState(0),[hero,slide]=useState(0),[preset,setPreset]=useState(0)
   const [key,setKey]=useState(''),[models,setModels]=useState<string[]>([])
+  const [quality,setQuality]=useState(''),[video,setVideo]=useState(defaultVideo)
+  const [draft,setDraft]=useState(''),[original,setOriginal]=useState('')
+  const [draftOrigin,setDraftOrigin]=useState<Work>()
+  const dirty=draft!==original
+  function loadDraft(work:Work){
+    setDraft(work.source);setOriginal(work.source);setDraftOrigin(work)
+  }
+  function saveDraft(){
+    if(!draft.trim()||!dirty||busy||!loaded)return
+    if(works.length>=maxWorks){say('作品库已满，请先导出正文或清理作品');return}
+    const work:Work={kind:3,id:workID(),createdAt:Date.now(),source:draft,
+      prompt:draftOrigin?.prompt||draft.trim().slice(0,60),
+      ...(draftOrigin?.link&&projectOf(draftOrigin.link.projectId)?{link:draftOrigin.link}:{})}
+    if(!validWork(work)){say('正文过长，请先导出');return}
+    save(old=>[work,...old]);loadDraft(work);view(work);say('已加入作品库，原稿保留')
+  }
   const [chosen,choose]=useState<Record<number,string>>({}),[size,setSize]=useState('1536x1024')
   const [prompts,write]=useState<Record<number,string>>({})
   const [works,save]=useState<Work[]>([]),[current,view]=useState<Work>()
@@ -131,7 +149,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     hostWriting.current=operation.catch(()=>{})
     return operation
   }
-  const prompt=prompts[page]||'',model=chosen[page]||'',dark=page===1||page===2
+  const prompt=prompts[page]||'',model=chosen[page]||'',isMediaPage=page===1||page===2
   const visibleModels=allModels?models:modelsForPage(models,page)
   const projectOf=(id?:string)=>projects.find(p=>p.id===id)
   const activeProject=projectOf(stageLink?.projectId)
@@ -176,6 +194,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     if(!key.trim()){connect();say('请输入 API Key');return}
     if(op==='check'&&!task)return
     if(op==='generate'&&(works.length>=maxWorks||![1,2,3].includes(page)||!model||!prompt.trim())){say('请检查模型、提示词与本地作品容量');return}
+    if(op==='generate'&&page===3&&dirty){say('请先另存正在编辑的正文，避免被生成结果覆盖');return}
     if(op==='generate'&&page===2&&task){say('已有未完成视频任务，请先完成或停止追踪');return}
     locked.current=true;wait(true);say('')
     let videoJob=task, logId:string|undefined, upstreamTerminal=false
@@ -205,12 +224,12 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         const res=await ask({op:'chat',key,body:{model,messages:[{role:'user',content:prompt}],stream:false}})
         source=res.choices?.[0]?.message?.content||''
       }else if(kind===1){
-        const res=await ask({op:references.length?'edit':'image',key,body:{model,prompt,size,n:1,response_format:'b64_json'},...(references.length?{images:references}:{})})
+        const res=await ask({op:references.length?'edit':'image',key,body:imageBody(model,prompt,size,quality),...(references.length?{images:references}:{})})
         const img=res.data?.[0]
         source=img?.b64_json?'data:image/png;base64,'+img.b64_json:img?.url||''
       }else{
         const res:Result=op==='check'?await ask({op:'status',key,id:task!.id})
-          :await ask({op:'video',key,body:{model,prompt}})
+          :await ask({op:'video',key,body:videoBody(model,prompt,video)})
         const status=res.status||'queued'
         if(failedStatus(status)){upstreamTerminal=true;setTask(null);setTracking(false);throw Error('视频任务失败或已取消：'+status)}
         source=res.video_url||res.url||res.data?.[0]?.url||''
@@ -233,6 +252,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         const stage=p.stages.find(s=>s.id===link.stageId)
         return p.id===link.projectId&&stage?updateProjectStage(p,stage.id,{prompt:submittedPrompt,status:'done',workIds:[...new Set([...stage.workIds,work.id])]}):p
       }))
+      if(kind===3)loadDraft(work)
       view(work);say('已加入本地作品库')
     }catch(e){
       if(op==='check'||videoJob)setTracking(false)
@@ -428,7 +448,12 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       <Artwork index={i}/>{!small&&<b>{presets[i][0]}</b>}
     </button>)}</div>
   const submit=page===2&&task
-  function openWork(w:Work){open(w.kind);view(w);write(old=>({...old,[w.kind]:w.prompt}));setStageLink(w.link)}
+  function openWork(w:Work){
+    if(w.kind===3){
+      if(dirty){say('请先在写作页另存编辑中的正文');return}
+      loadDraft(w)
+    }
+    open(w.kind);view(w);write(old=>({...old,[w.kind]:w.prompt}));setStageLink(w.link)}
   function removeWork(w:Work){
     if(!window.confirm('仅删除此设备中的作品记录？'))return
     save(old=>old.filter(x=>x.id!==w.id));if(current?.id===w.id)view(undefined)
@@ -452,7 +477,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     reader.onerror=()=>say('无法导出文本')
     reader.readAsDataURL(file)
   }
-  const exportButton=show&&(show.source.startsWith('https:')&&dark?
+  const exportButton=show&&(show.source.startsWith('https:')&&isMediaPage?
     <input aria-label="复制作品链接" value={show.source} readOnly onFocus={e=>e.target.select()}/>:
     <button onClick={()=>exportWork(show)}>保存到本地</button>)
   const form=<div className="ks-form">
@@ -461,9 +486,13 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     <label>创作内容<textarea value={prompt} disabled={busy||!!submit} onChange={e=>write(old=>({...old,[page]:e.target.value}))} placeholder="请输入要创作的内容。" /></label>
     {page===1&&<button disabled={busy} onClick={()=>setMaterialPicking(v=>!v)}>从素材库选择参考图</button>}
     {page===1&&materialPicking&&<MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy} onImport={archiveMaterial} onSelect={w=>{const ref=materialReference(w);if(ref){setReferences([ref]);setMaterialPicking(false);say('已选择参考素材')}}}/>}
-    {page===1&&<button disabled={busy} onClick={galleryOpen}>提示词库</button>}
+    {[1,2,3].includes(page)&&<button disabled={busy||!!submit} onClick={galleryOpen}>提示词库</button>}
     {models.length?<><label>模型<select value={model} disabled={busy||!!submit} onChange={e=>choose({...chosen,[page]:e.target.value})}><option value="">选择可用模型</option>{visibleModels.map(m=><option value={m} key={m}>{m}{modelKind(m)==='unknown'?'（未分类，请确认）':''}</option>)}</select></label>
     <label className="ks-inline"><input type="checkbox" checked={allModels} disabled={busy||!!submit} onChange={e=>{setAllModels(e.target.checked);choose(old=>({...old,[page]:''}))}}/> 显示所有模型（分类由名称推断）</label></>:<button className="ks-action" onClick={connect}><Key/>连接 Kejicode</button>}
+    {page===2&&model==='wan3.0-video'&&<VideoControls value={video} change={setVideo} disabled={busy||!!submit}/>}
+    {page===1&&/^gpt-image-/i.test(model)&&<label>图片质量<select value={quality} disabled={busy} onChange={e=>setQuality(e.target.value)}>
+      <option value="">模型默认</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option>
+    </select><small>质量可能影响生成费用。</small></label>}
     {page===1&&<><label>尺寸<select value={size} onChange={e=>setSize(e.target.value)}>{['1536x1024','1024x1024','1024x1536'].map(x=><option key={x}>{x}</option>)}</select></label>
       <label>参考图 / 图像编辑<input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={e=>void chooseReferences(e.target.files)}/></label>
       {references.length>0&&<><small>{references.map(r=>r.name).join('、')}</small><button disabled={busy} onClick={()=>{setReferences([]);if(fileInput.current)fileInput.current.value=""}}>清除参考图</button></>}
@@ -481,7 +510,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     <button className="ks-asset-preview" onClick={()=>openWork(w)}>{w.kind===1?<Image size={26}/>:w.kind===2?<VideoCamera size={26}/>:<NotePencil size={26}/>}<span><b>{w.prompt.slice(0,75)||titles[w.kind]}</b><small>{titles[w.kind]} · {when(w.createdAt)}{w.link?' · '+(projectOf(w.link.projectId)?.title||'已删除项目'):''}</small></span></button>
     <button onClick={()=>exportWork(w)}>导出</button><button onClick={()=>removeWork(w)}>删除</button>
   </div>)
-  return <div className={'pa-root ks ks-pro'+(dark?' ks-dark':'')}>
+  return <div className="pa-root ks ks-pro">
     <style>{css}</style>
     <header className="ks-top"><strong><i>K</i> Kejicode Studio</strong><button className="ks-menu-button" aria-label="打开工作台导航" onClick={()=>setMobileMenu(!mobileMenu)}><CirclesFour/></button>
       <div className="ks-crumb"><span>工作空间</span><CaretRight size={13}/><b>{gallery?'提示词中心':titles[page]}</b></div>
@@ -506,7 +535,8 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     {storageWarning&&<div role="status">{storageWarning}</div>}
     {notice&&<div role="status">{notice}</div>}
     <main key={gallery?'gallery':page}>
-    {gallery?<PromptGallery onApply={text=>{write(old=>({...old,1:text}));go(1);showGallery(false)}} onClose={()=>showGallery(false)} hostCatalog={!!legacy}/>:<>
+    {gallery?<PromptGallery onApply={text=>{const target=[1,2,3].includes(page)?page:1
+      write(old=>({...old,[target]:text}));go(target);showGallery(false)}} onClose={()=>showGallery(false)} hostCatalog={!!legacy}/>:<>
     {page===0&&<div className="ks-home ks-dashboard">
       <div className="ks-dashboard-heading"><div><small>CREATIVE CONTROL CENTER</small><h1>让创意成为完整作品</h1><p>从灵感、项目规划、模型调用到成果管理，一个本地创作工作空间。</p></div><button className="ks-action" disabled={!loaded} onClick={()=>open(6)}><Plus size={20}/>创建项目</button></div>
       <section className="ks-hero"><Artwork index={featured[hero]}/><div><small>精选灵感　/　0{hero+1}</small>
@@ -530,10 +560,16 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       onPrompt={(id,stageId,text)=>changeStage(id,stageId,{prompt:text})}
       onRun={runStage} onMarkDone={(id,stageId)=>{const s=projectOf(id)?.stages.find(x=>x.id===stageId);if(s)changeStage(id,stageId,{status:s.status==='done'?'todo':'done'})}}
       onDelete={id=>{setProjects(old=>old.filter(p=>p.id!==id));if(activeId===id)setActiveId('')}} onBack={()=>open(0)}/>}
-    {dark&&<div className="ks-work"><div className="ks-stage"><div className="ks-stage-head"><div><small>CREATIVE CANVAS</small><h3>{show?'生成结果':'灵感参考 · '+presets[preset][0]}</h3></div>{show&&<span className="ks-status-chip"><CheckCircle size={12}/>本地作品</span>}</div>
+    {isMediaPage&&<div className="ks-work"><div className="ks-stage"><div className="ks-stage-head"><div><small>CREATIVE CANVAS</small><h3>{show?'生成结果':'灵感参考 · '+presets[preset][0]}</h3></div>{show&&<span className="ks-status-chip"><CheckCircle size={12}/>本地作品</span>}</div>
       <div className="ks-view">{show?page===1?<img src={show.source} alt="生成作品" />:<video controls src={show.source}/>:<Artwork index={preset}/>}</div>
       {exportButton}{templates(true)}</div>{form}</div>}
-    {page===3&&<div className="ks-write"><div className="ks-paper"><div className="ks-stage-head"><div><small>WRITING STUDIO</small><h2>内容编辑器</h2></div>{show&&exportButton}</div>{show?<article>{show.source}</article>:<div className="ks-writing-empty"><NotePencil size={52}/><h3>在这里创作你的内容</h3><p>选择模型、填写主题，结果将在编辑器内展示并自动保存。</p></div>}</div>{form}</div>}
+    {page===3&&<div className="ks-write"><div className="ks-paper">
+      <WritingDesk text={draft} edit={setDraft} dirty={dirty} save={saveDraft} disabled={busy||!loaded} notify={say}/>
+      {(draft||draftOrigin)&&<button disabled={busy} onClick={()=>{
+        if(dirty&&!window.confirm('放弃未保存的修改并新建正文？'))return
+        setDraft('');setOriginal('');setDraftOrigin(undefined);view(undefined)
+      }}>新建正文</button>}
+    </div>{form}</div>}
     {page===4&&<div className="ks-manager"><MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy||works.length>=maxWorks} onImport={archiveMaterial} onSelect={w=>{open(1);const ref=materialReference(w);if(ref)setReferences([ref])}}/><div className="ks-section-head"><div><small>ASSET LIBRARY</small><h2>本地作品库</h2><p>跨项目浏览、筛选及导出；媒体链接可能过期。</p></div><button className="ks-action" onClick={()=>open(6)}><Plus/>新建项目</button></div>
       <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索作品" placeholder="搜索作品内容" value={assetQuery} onChange={e=>setAssetQuery(e.target.value)}/></label><select aria-label="作品类型" value={assetKind} onChange={e=>setAssetKind(Number(e.target.value))}><option value={0}>全部类型</option><option value={1}>图片</option><option value={2}>视频</option><option value={3}>写作</option></select><select aria-label="项目筛选" value={assetProject} onChange={e=>setAssetProject(e.target.value)}><option value="">所有项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
       <p>{assets.length} 项作品 · 本地保存，不保存 API Key</p>{!loaded&&<p>正在读取本地作品…</p>}{loaded&&!assets.length&&<div className="ks-empty"><Folder size={48}/><h3>没有符合条件的作品</h3><p>从工坊开始创作，生成的内容会出现在这里。</p></div>}{renderWorks(assets)}</div>}

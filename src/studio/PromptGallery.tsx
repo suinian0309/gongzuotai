@@ -87,6 +87,17 @@ export function PromptGallery({onApply,onClose,hostCatalog=false}:{onApply:(prom
   const [selected,setSelected]=useState<GalleryEntry>(),[editor,setEditor]=useState(''),[version,setVersion]=useState(0)
   const [variableValues,setVariableValues]=useState<Record<string,string>>({}),[preview,setPreview]=useState('')
   const [randomHistory,setRandomHistory]=useState<string[]>([]),[historyPos,setHistoryPos]=useState(-1)
+  const searchRef=useRef<HTMLInputElement>(null)
+  useEffect(()=>{
+    function focusSearch(e:KeyboardEvent){
+      if(e.key!=='/'||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented)return
+      if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,select,textarea,[role="textbox"]')))return
+      if(!searchRef.current?.getClientRects().length)return
+      e.preventDefault();searchRef.current.focus()
+    }
+    window.addEventListener('keydown',focusSearch)
+    return ()=>window.removeEventListener('keydown',focusSearch)
+  },[])
   const editorRef=useRef<HTMLTextAreaElement>(null),detailRef=useRef<HTMLElement>(null),lastPrefs=useRef(prefsSession),previewRequest=useRef(0)
   const alive=useRef(true)
   useEffect(()=>{
@@ -229,7 +240,7 @@ export function PromptGallery({onApply,onClose,hostCatalog=false}:{onApply:(prom
       </>}
     </section>}
     <section style={panelStyle}>
-      <div className="ks-gallery-filters" style={rowStyle}><label style={{flex:'2 1 260px'}}>搜索<input type="search" value={query} placeholder="标题、分类、模型、全文；支持常用中英同义词" onChange={e=>{setQuery(e.currentTarget.value);setPage(0)}}/></label>
+      <div className="ks-gallery-filters" style={rowStyle}><label style={{flex:'2 1 260px'}}>搜索（/）<input ref={searchRef} type="search" value={query} placeholder="标题、分类、模型、全文；支持常用中英同义词" onChange={e=>{setQuery(e.currentTarget.value);setPage(0)}}/></label>
       <label style={cellStyle}>分类<select value={filters.category||''} onChange={e=>setFilter('category',e.currentTarget.value)}><option value="">全部分类</option>{categories.map(v=><option key={v}>{v}</option>)}</select></label>
       <label style={cellStyle}>子类<select value={filters.subcategory||''} onChange={e=>setFilter('subcategory',e.currentTarget.value)}><option value="">全部子类</option>{subcategories.map(v=><option key={v}>{v}</option>)}</select></label>
       <label style={cellStyle}>适用模型<select value={filters.model||''} onChange={e=>setFilter('model',e.currentTarget.value)}><option value="">全部模型</option>{models.map(v=><option key={v}>{v}</option>)}</select></label>
