@@ -6,7 +6,7 @@ import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDo
 import {ProjectTransferPanel} from './ProjectTransferPanel'
 import {projectForCatalog} from './catalogProject'
 import {useDraftRecovery,DraftRecoveryPanel} from './DraftRecovery'
-import {changeStageAssetReference,assetDeletionImpact,workBelongsToProject,type StageAssetMode} from './ProjectAssetReferences'
+import {changeStageAssetReference,assetDeletionImpact,type StageAssetMode} from './ProjectAssetReferences'
 
 import {putCheckpoint,removeCheckpoint,addHistoryCopy,undoHistoryCopy,checkpointWorkIds,historyWorkspaceFits} from './projectHistory'
 
@@ -14,6 +14,7 @@ import {ProjectToolShelf,type ProjectTool} from './ProjectToolShelf'
 import {DeliveryDesk} from './DeliveryDesk'
 import {PlatformCapabilities} from './PlatformCapabilities'
 import {BriefDesk} from './BriefDesk'
+import {AssetLibraryDesk} from './AssetLibraryDesk'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {VideoControls,WritingDesk} from './CreationTools'
 import {defaultVideo,imageBody,videoBody} from './creation'
@@ -99,7 +100,6 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const [works,save]=useState<Work[]>([]),[current,view]=useState<Work>()
   const [projects,setProjects]=useState<StudioProject[]>([]),[activeId,setActiveId]=useState<string>('')
   const [stageLink,setStageLink]=useState<ProjectLink>(),[logs,setLogs]=useState<StudioLog[]>([])
-  const [assetQuery,setAssetQuery]=useState(''),[assetKind,setAssetKind]=useState(0),[assetProject,setAssetProject]=useState('')
   const [logQuery,setLogQuery]=useState(''),[logFilter,setLogFilter]=useState('')
   const [notice,say]=useState(''),[busy,wait]=useState(false)
   const [task,setTask]=useState<VideoTask|null>(null),[tracking,setTracking]=useState(false)
@@ -539,12 +539,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     {models.length>0&&!submit&&<button className="ks-action" disabled={!loaded||busy||!prompt.trim()||!model} onClick={()=>void run('generate')}><Lightning/>{busy?'处理中…':page===1&&references.length?'编辑图片':'生成'+titles[page]}</button>}
     <small>生成只在点击后发送请求，将使用账户额度。</small>
   </div>
-  const assets=works.filter(w=>(!assetKind||w.kind===assetKind)&&(!assetProject||workBelongsToProject(projects,w,assetProject))&&(!assetQuery||w.prompt.toLowerCase().includes(assetQuery.toLowerCase())))
   const history=logs.filter(l=>(!logFilter||l.status===logFilter)&&(!logQuery||[l.prompt,l.model].some(x=>x.toLowerCase().includes(logQuery.toLowerCase()))))
-  const renderWorks=(list:Work[])=>list.map(w=><div className="ks-work-row" key={w.id}>
-    <button className="ks-asset-preview" onClick={()=>openWork(w)}>{w.kind===1?<Image size={26}/>:w.kind===2?<VideoCamera size={26}/>:<NotePencil size={26}/>}<span><b>{w.prompt.slice(0,75)||titles[w.kind]}</b><small>{titles[w.kind]} · {when(w.createdAt)}{w.link?' · '+(projectOf(w.link.projectId)?.title||'已删除项目'):''}</small></span></button>
-    <button onClick={()=>exportWork(w)}>导出</button><button onClick={()=>removeWork(w)}>删除</button>
-  </div>)
   const projectArchivePanel=<ProjectTransferPanel workspace={{works,projects,logs,task,batchQueue}} activeProjectId={activeId} disabled={!loaded||!storageReady||busy||batchRunning||batchPolling||tracking||!!task||hostBlocked.current} onCommit={async(next,selected)=>{
         if(locked.current||batchRunning||batchPolling||tracking||live.current.task||hostBlocked.current)throw Error('请在工作区空闲时重试，未写入')
         const before=live.current;if(before.works!==works||before.projects!==projects)throw Error('项目已变化，请重新预检')
@@ -659,8 +654,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       }}>新建正文</button>}
     </div>{form}</div>}
     {page===4&&<div className="ks-manager"><MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy||works.length>=maxWorks} onImport={archiveMaterial} onSelect={w=>{open(1);const ref=materialReference(w);if(ref)setReferences([ref])}}/><div className="ks-section-head"><div><small>ASSET LIBRARY</small><h2>本地作品库</h2><p>跨项目浏览、筛选及导出；媒体链接可能过期。</p></div><button className="ks-action" onClick={()=>open(6)}><Plus/>新建项目</button></div>
-      <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索作品" placeholder="搜索作品内容" value={assetQuery} onChange={e=>setAssetQuery(e.target.value)}/></label><select aria-label="作品类型" value={assetKind} onChange={e=>setAssetKind(Number(e.target.value))}><option value={0}>全部类型</option><option value={1}>图片</option><option value={2}>视频</option><option value={3}>写作</option></select><select aria-label="项目筛选" value={assetProject} onChange={e=>setAssetProject(e.target.value)}><option value="">所有项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
-      <p>{assets.length} 项作品 · 本地保存，不保存 API Key</p>{!loaded&&<p>正在读取本地作品…</p>}{loaded&&!assets.length&&<div className="ks-empty"><Folder size={48}/><h3>没有符合条件的作品</h3><p>从工坊开始创作，生成的内容会出现在这里。</p></div>}{renderWorks(assets)}</div>}
+      <AssetLibraryDesk works={works} projects={projects} loaded={loaded} onOpen={openWork} onExport={exportWork} onDelete={removeWork}/></div>}
     {page===7&&<div className="ks-manager"><BatchPanel queue={batchQueue} draft={batchDraft} models={models} works={works} projects={projects} running={batchRunning} busy={busy} onEnqueue={enqueueDraft} onClear={()=>setBatchDraft([])} polling={batchPolling} onQuery={()=>void queryBatchVideos()} onTogglePolling={()=>setBatchPolling(v=>!v)} onStart={()=>void runBatchQueue()} onPause={()=>{pauseBatch.current=true;setBatchPolling(false);say('当前请求结束后停止派发')}} onCancel={id=>changeQueue(cancelBatchJob(queueRef.current,id))} onRetry={id=>{if(window.confirm('先核对上一次请求及费用，明确确认后重新入队？不会立即提交。'))changeQueue(retryBatchJob(queueRef.current,id))}} onRecover={()=>{if(window.confirm('确认其他工作台均已关闭、没有活跃提交，并已核对远端结果？将本地运行中记录转为结果未知，不会自动重发。'))changeQueue(recoverBatchQueue(queueRef.current))}} onRemove={id=>changeQueue(removeBatchJob(queueRef.current,id))} onOpen={openWork} onImport={archiveMaterial} onConnect={connect}/><div className="ks-section-head"><div><small>TASK MONITOR</small><h2>生成任务中心</h2><p>本地请求日志与待恢复的视频任务；不包含账单或真实上游余额。</p></div><button onClick={()=>open(2)}>视频工作台 <ArrowRight/></button></div>
       {task&&<div className="ks-active-job"><VideoCamera size={28}/><div><b>待完成视频任务</b><small>{task.id} · {task.status} · {tracking?'轮询中':'暂停'}</small></div><button className="ks-action" onClick={()=>open(2)}>查看 / 恢复</button></div>}
       <div className="ks-filterbar"><label><MagnifyingGlass/><input aria-label="搜索任务" placeholder="搜索提示词或模型" value={logQuery} onChange={e=>setLogQuery(e.target.value)}/></label><select aria-label="任务状态" value={logFilter} onChange={e=>setLogFilter(e.target.value)}><option value="">全部状态</option>{Object.entries(statusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
