@@ -20,6 +20,16 @@ export function WebAccountSurface({workspace}:{workspace:Workspace}){
   document.addEventListener('visibilitychange',onVis);window.addEventListener('offline',off);window.addEventListener('pagehide',pagehide);window.addEventListener('pageshow',pageshow)
   return()=>{epoch.current++;current.current?.abort();document.removeEventListener('visibilitychange',onVis);window.removeEventListener('offline',off);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow)}
  },[clear,refresh])
+ // The account's verified expiry is also the deadline of the outer status
+ // and sign-in action, not just the nested profile cards. Expiry clears the
+ // in-memory snapshot without another network request. Long-lived sessions
+ // reschedule rather than overflowing the browser's timeout range.
+ useEffect(()=>{if(value?.status!=='ready')return;const expiry=value.snapshot.account?.expiresAt
+  if(typeof expiry!=='number'||!Number.isSafeInteger(expiry))return
+  const generation=epoch.current;let timer:ReturnType<typeof setTimeout>|undefined
+  const expire=()=>{if(generation!==epoch.current)return;const left=expiry-Date.now();if(left<=0){clear();state('expired')}else timer=setTimeout(expire,Math.min(2147483647,left+1))}
+  expire();return()=>{if(timer!==undefined)clearTimeout(timer)}
+ },[value,clear])
  return <><section className="kw-profile-status" aria-label="本站账户连接"><div role="status">{captions[status]}</div><button type="button" onClick={refresh} disabled={status==='loading'}>重新读取账户</button>{(status==='signed-out'||status==='expired'||status==='ready')&&<a href="/studio/identity">{status==='ready'?'管理本站登录会话':'前往本站登录'}</a>}</section>
  <WebProfileDesk snapshot={value?.snapshot} workspace={value?.status==='ready'?undefined:workspace}/></>
 }

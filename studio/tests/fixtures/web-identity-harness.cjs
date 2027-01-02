@@ -7,7 +7,7 @@ const {createWebIdentityRoutes,IDENTITY_PATH:PAGE,IDENTITY_START:START,IDENTITY_
 const {createWebAccountRoutes}=require('../../web-account-routes.cjs')
 const rand=()=>randomBytes(24).toString('base64url')
 const prof='/studio/api/session/profile'
-async function fixture(t,{tenantId='fixture-tenant',durable=false,maxAttempts=3}={}){
+async function fixture(t,{tenantId='fixture-tenant',durable=false,maxAttempts=3,grantTtlMs=60000,hostFactory}={}){
  const dir=fs.mkdtempSync(p.join(os.tmpdir(),'studio-id-test-'));let store;t.after(()=>{store?.close();fs.rmSync(dir,{recursive:true,force:true})})
  const key=p.join(dir,'key.pem'),cer=p.join(dir,'cert.pem'),ca=p.join(dir,'ca.pem'),cakey=p.join(dir,'ca-key.pem'),csr=p.join(dir,'fixture.csr'),ext=p.join(dir,'leaf.ext')
  const run=(...args)=>execFileSync('openssl',args,{stdio:'ignore'})
@@ -37,8 +37,8 @@ async function fixture(t,{tenantId='fixture-tenant',durable=false,maxAttempts=3}
    }
    res.writeHead(303,{Location:cb.href}).end()
  },'localhost')
- let route,bff,site
- const origin=await tls(async(req,res)=>{if(req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<!doctype html><title>本机工作台</title><a href="/studio/identity">管理会话</a>');return}if(req.url===prof)return bff(req,res);if(!await route(req,res))res.writeHead(404).end()})
+ let route,bff,site,host
+ const origin=await tls(async(req,res)=>{if(await route(req,res))return;if(host)return host(req,res);if(req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<!doctype html><title>本机工作台</title><a href="/studio/identity">管理会话</a>');return}if(req.url===prof)return bff(req,res);res.writeHead(404).end()})
  site={origin,callback:origin+CB,environment:'b-test',region:'fixture-region',tenantId,issuer,clientId:'studio-web-fixture',clientType:'web',
    registrationVerified:true,authorizationEndpoint:issuer+'/authorize',scopes:['profile','usage:read','balance:read'],...(durable?{synthetic:true}:{})}
  const cookie=req=>(req.headers.cookie||'').match(/(?:^|;\s*)__Host-studio_test=([A-Za-z0-9_-]+)(?:;|$)/)?.[1]
@@ -57,14 +57,14 @@ async function fixture(t,{tenantId='fixture-tenant',durable=false,maxAttempts=3}
  let provider={async redeem({code,verifier,site:s,scopes}){counts.redeems++;const row=codes.get(code);codes.delete(code)
    if(!row||row.client!==s.clientId||row.callback!==s.callback||row.challenge!==createHash('sha256').update(verifier,'ascii').digest('base64url'))throw Error('Fixture exchange failed')
    if(state.delay){state.began();await state.delay}
-   return {grantRef:rand(),environment:s.environment,region:s.region,tenantId:s.tenantId,issuer,clientId:s.clientId,scopes,subject:row.choice==='A'?'u_12':'u_13',expiresAt:state.now+60000,...state.fault}},
+   return {grantRef:rand(),environment:s.environment,region:s.region,tenantId:s.tenantId,issuer,clientId:s.clientId,scopes,subject:row.choice==='A'?'u_12':'u_13',expiresAt:state.now+grantTtlMs,...state.fault}},
    discard(g){if(state.discardFails)throw Error('Simulated unavailable revocation');if(!discarded.includes(g))discarded.push(g)}}
  let adapter={resolveSession(req){const binding=rows.get(cookie(req))?.binding;return binding?{state:binding.expiresAt>state.now?'authenticated':'expired',binding}:{state:'signed-out'}},
    isSessionCurrent(b){return [...rows.values()].some(x=>x.binding?.sessionRef===b.sessionRef&&x.binding.generation===b.generation&&x.binding.expiresAt>state.now)},
    async readProfile(b){if(state.readDelay){state.readBegan();await state.readDelay}return {binding:b,me:{code:0,data:{issuer,client_id:site.clientId,sub:b.subject,status:'active',name:b.subject==='u_12'?'Fixture A':'Fixture B'}},
      usage:{code:0,data:{billing_mode:'wallet',currency:'USD',balance:b.subject==='u_12'?'21.123400':'16.000100'}}}}}
  const mockProvider=provider,readProfile=adapter.readProfile,storeDir=p.join(dir,'durable')
- const mount=()=>{route=createWebIdentityRoutes({registration:site,authority,provider,clock:()=>state.now});bff=createWebAccountRoutes({origin,sites:[site],adapter})}
+ const mount=()=>{route=createWebIdentityRoutes({registration:site,authority,provider,clock:()=>state.now});bff=createWebAccountRoutes({origin,sites:[site],adapter});host=hostFactory?.({origin,site,adapter,state})}
  function restartStore(){if(!durable)throw Error('Fixture persistence is disabled');if(store)store.close()
    store=require('../../web-identity-synthetic-store.cjs').openSyntheticWebIdentity({mode:'synthetic-loopback',registration:site,directory:storeDir,clock:()=>state.now,readProfile,maxAttempts})
    authority=store.authority;adapter=store.adapter;provider=store.wrapProvider(mockProvider);mount()
