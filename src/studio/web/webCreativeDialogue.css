@@ -1,0 +1,17 @@
+.kd-dialogue{display:grid;gap:14px;max-width:1000px;width:100%;margin:auto;box-sizing:border-box;min-width:0}
+.kd-dialogue .kw-panel{display:grid;gap:10px;min-width:0}
+.kd-dialogue .kd-dialogue-actions{display:flex;flex-wrap:wrap;gap:8px}
+.kd-dialogue :is(input,textarea,select){max-width:100%;min-width:0;box-sizing:border-box}
+.kd-dialogue label{display:grid;gap:5px;min-width:0}
+.kd-dialogue .kd-dialogue-turns{display:grid;gap:12px;list-style:none;padding:0;margin:0;min-width:0}
+.kd-dialogue-turn{display:grid;gap:10px;border:1px solid var(--kw-line,#d5dbe5);border-radius:12px;padding:12px;min-width:0}
+.kd-dialogue-turn>header{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.kd-dialogue-turn.kd-user{margin-inline-start:8%}.kd-dialogue-turn.kd-assistant{margin-inline-end:8%}
+.kd-dialogue-preview{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.kd-dialogue textarea{width:100%;resize:vertical;line-height:1.55}
+.kd-dialogue .kd-dialogue-synthetic{display:grid;gap:10px;padding:12px;border:1px dashed var(--kw-line,#d5dbe5);border-radius:10px}
+.kd-dialogue .kd-dialogue-synthetic label{display:flex;align-items:flex-start;gap:8px}
+.kd-dialogue .kd-dialogue-synthetic input[type=checkbox]{flex:0 0 auto}
+.kd-dialogue button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.kd-dialogue-status{overflow-wrap:anywhere}
+@media(max-width:600px){.kd-dialogue-turn.kd-user,.kd-dialogue-turn.kd-assistant{margin-inline:0}.kd-dialogue .kd-dialogue-actions button{flex:1 1 128px}}

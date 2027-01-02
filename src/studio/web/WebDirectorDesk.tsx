@@ -6,7 +6,7 @@ import {buildDirectorPreview,cameraAngles,directorCategories,directorCategory,di
 import WebDirectorExchange from './WebDirectorExchange'
 import './WebDirectorDesk.css'
 
-type Props={onCreateProject:(p:StudioProject)=>boolean;onOpenWorkshop:()=>void}
+type Props={onCreateProject:(p:StudioProject)=>boolean;onOpenWorkshop:()=>void;importedDraft?:{id:string;text:string};onDismissDraft?:()=>void}
 const localDraftKey='kejicode.studio.web.director.unsent.v1'
 const perPage=8
 const signature=(p:DirectorPreview)=>JSON.stringify([p.source,p.shots.map(({id,clipRevision,...shot})=>shot)])
@@ -18,7 +18,7 @@ function readLocalDraft(){
  if(!raw||raw.schema!==1||!Number.isSafeInteger(raw.savedAt))throw Error('本机草稿格式不受支持')
  return {raw:value,form:validateDirectorForm(raw.form),savedAt:raw.savedAt as number}
 }
-export function WebDirectorDesk({onCreateProject,onOpenWorkshop}:Props){
+export function WebDirectorDesk({onCreateProject,onOpenWorkshop,importedDraft,onDismissDraft}:Props){
  const [form,setForm]=useState<DirectorForm>({...emptyDirectorForm}),[preview,setPreview]=useState<DirectorPreview>(),[offset,setOffset]=useState(0),[message,setMessage]=useState(''),[accepted,setAccepted]=useState(false)
  const creating=useRef(false),submitted=useRef(new Set<string>())
  const cat=directorCategory(form.category)!,missing=directorMissing(form,false),invalid=(Object.keys(directorFieldLimits) as DirectorField[]).filter(k=>form[k].length>directorFieldLimits[k])
@@ -92,6 +92,7 @@ export function WebDirectorDesk({onCreateProject,onOpenWorkshop}:Props){
   <section className="kd-dir-panel"><div className="kd-dir-step"><b>03</b><div><h3>剧本编辑</h3><p>每行一个镜头：直接写画面，或使用「画面：…｜旁白：…」格式。明确实际角色、场景、动作和对白。</p></div></div>
    <div className="kd-dir-actions"><button type="button" disabled={!!missing.length} onClick={scriptTemplate}>按简报生成本机规则提纲</button><button type="button" onClick={saveDraft}>手动保留本机表单</button><button type="button" onClick={restoreDraft}>恢复本机表单</button><button type="button" onClick={discardDraft}>删除本机表单副本</button></div>
    <small>未提交表单默认不保存。只有明确同意后才留在此浏览器，其他同设备使用者可能访问；不是站点账号隔离，不含 API Key。</small>
+   {importedDraft&&<section className="kd-dir-brief" aria-label="对话传入待审剧本"><h4>对话带来的待审剧本</h4><textarea aria-label="传入对话剧本预览" readOnly rows={5} value={importedDraft.text}/><div className="kd-dir-actions"><button type="button" disabled={!importedDraft.text.trim()||importedDraft.text.length>directorFieldLimits.script} onClick={()=>{if(form.script.trim()&&!window.confirm('用对话带来的待审剧本替换当前未提交剧本？已有工程不变。'))return;change({script:importedDraft.text});onDismissDraft?.();setMessage('已填入对话剧本，仍需要填写真实简报并核对镜头。')}}>填入导演剧本</button><button type="button" onClick={onDismissDraft}>保留现有剧本</button></div></section>}
    <WebDirectorExchange form={form} onApply={p=>{setForm(p.source);setPreview(p);setOffset(0);setAccepted(submitted.current.has(signature(p)));setMessage('已导入 '+p.shots.length+' 镜的结构化分镜，尚未创建项目。请逐镜核对并编辑。')}}/>
    <label className="kd-dir-script">导演剧本 <span>{form.script.length}/{directorFieldLimits.script}</span><textarea aria-label="导演剧本" rows={12} value={form.script} onChange={e=>change({script:e.target.value})} placeholder="画面：主角进入熟悉的场景｜旁白：在此填写真实对白或说明"/></label>
    {!!invalid.length&&<p role="alert" className="kd-dir-warn">输入超限：{invalid.map(k=>directorFieldLabels[k]).join('、')}。请先分拆原文，不会截断。</p>}

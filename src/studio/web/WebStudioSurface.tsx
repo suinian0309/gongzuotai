@@ -14,6 +14,7 @@ import {CutTimelineWeb} from '../editors/CutTimelineContext'
 import './webStudio.css'
 const WebReference=lazy(()=>import('./WebReferenceDesk').then(x=>({default:x.WebReferenceDesk})))
 const WebSkills=lazy(()=>import('./WebSkillLibrary').then(x=>({default:x.WebSkillLibrary})))
+const WebDialogue=lazy(()=>import('./WebCreativeDialogue').then(x=>({default:x.WebCreativeDialogue})))
 const WebCreator=lazy(()=>import('./WebCreatorDesk'))
 const WebCanvas=lazy(()=>import('./WebCanvasDesk').then(x=>({default:x.WebCanvasDesk})))
 const WebDirector=lazy(()=>import('./WebDirectorDesk').then(x=>({default:x.WebDirectorDesk})))
@@ -23,7 +24,7 @@ const WebAssetVault=lazy(()=>import('./WebAssetVault').then(x=>({default:x.WebAs
 const WebProjectVault=lazy(()=>import('./WebProjectVault').then(x=>({default:x.WebProjectVault})))
 const WebAccount=lazy(()=>import('./WebAccountSurface').then(x=>({default:x.WebAccountSurface})))
 type Props={onCopyAsset:(w:import('../workspace').Work,target?:import('./webWorkAssets').WorkTarget)=>Promise<void>;workspace:Workspace;onRestore:(a:import('../ProjectTransfer').ProjectArchive)=>Promise<void>;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
-const navbar:WebRoute[]=['home','create','drama','canvas','models','projects','assets','tasks']
+const navbar:WebRoute[]=['home','create','dialogue','drama','canvas','models','projects','assets','tasks']
 function sessionDemo(){try{return sessionStorage.getItem('kc.web.preview.mode.v1')==='on'}catch{return false}}
 function themeOf(){try{return localStorage.getItem('kc.web.appearance.v1')==='dark'?'dark':'light'}catch{return 'light'}}
 export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProject,onOpenProject,existing}:Props){
@@ -31,6 +32,7 @@ export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProje
  const [demo,toggle]=useState(sessionDemo),[review,setReview]=useState<RehearsalReview>(),[error,message]=useState(''),[revision,rev]=useState(0)
  const [models,setCatalog]=useState<import('./WebCreatorDesk').WebModel[]>([]),[prefill,refill]=useState<{id:string;text:string}>()
  const [canvasDraft,setCanvasDraft]=useState<string>()
+ const [directorDraft,setDirectorDraft]=useState<{id:string;text:string}>()
  const callback=useRef(onTool);callback.current=onTool
  const opts=useMediaQuery()
  useEffect(()=>{const listen=()=>{const r=readWebRoute(location.hash);change(r);menu(false);announcements(false);setReview(undefined);message('');if(legacyDestination[r]!==undefined)callback.current(r);window.scrollTo(0,0)};listen();window.addEventListener('hashchange',listen);return()=>window.removeEventListener('hashchange',listen)},[])
@@ -54,9 +56,10 @@ export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProje
  {route==='reference'&&<Suspense fallback={<p>正在打开本机参考分析…</p>}><WebReference onBrief={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='profile'&&<Suspense fallback={<p>正在打开个人中心…</p>}><WebAccount workspace={workspace}/></Suspense>}
  {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas draftPrompt={canvasDraft} onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
- {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
+ {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector importedDraft={directorDraft} onDismissDraft={()=>setDirectorDraft(undefined)} onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
  {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开任务回执…</p>}><WebTaskReceipts/></Suspense>}
  {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}
+ {route==='dialogue'&&<Suspense fallback={<p>正在打开对话创作…</p>}><WebDialogue onUseDraft={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}} onUseDirector={s=>{setDirectorDraft({id:crypto.randomUUID(),text:s});go('drama')}}/></Suspense>}
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}
  {legacy&&route!=='drama'&&<div className="kw-existing"><CutTimelineWeb.Provider value={true}>{existing}</CutTimelineWeb.Provider></div>}
