@@ -1,5 +1,6 @@
 // Local Studio preview. Reuse the desktop relay with a build-time fixed gateway.
 const http=require('node:http')
+const {createWebAccountRoutes}=require('./web-account-routes.cjs')
 const {join}=require('node:path')
 const fs=require('node:fs/promises')
 const root=join(__dirname,'../.artifacts/web')
@@ -10,6 +11,7 @@ const {relay}=require(out)
 const endpoint=require('./endpoint.json')
 const port=Number(process.env.STUDIO_PORT||18762)
 const host='127.0.0.1:'+port
+const accountRoutes=createWebAccountRoutes({origin:'http://'+host})
 const mime={txt:'text/plain; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',html:'text/html',woff2:'font/woff2',svg:'image/svg+xml'}
 http.createServer(async(r,res)=>{
  res.setHeader('Cache-Control','no-store')
@@ -18,6 +20,7 @@ http.createServer(async(r,res)=>{
  const fail=code=>{res.writeHead(code);res.end()}
  if(r.headers.host!==host)return fail(403)
  try{
+   if(typeof r.url==='string'&&r.url.startsWith('/studio/api/session/'))return await accountRoutes(r,res)
    if(r.method==='POST'&&r.url==='/studio/send'){
      if(r.headers.origin!=='http://'+host||r.headers['content-type']!=='application/json')return fail(403)
      let length=0;const chunks=[]
