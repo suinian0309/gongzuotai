@@ -4,7 +4,7 @@ import {buildWebOrderDraft,estimateModelPrice,filterWebModels,groupWebModels,ini
 export type {WebModel,WebOrderDraft,WebCreatorDeskProps,WebCreatorRoute,WebLocalReference,WebReferenceAsset} from './webCreatorModel'
 import {useWebAuthorizedCatalog} from './useWebAuthorizedCatalog'
 import WebPromptToolbar from './WebPromptToolbar'
-import {WebMediaPreflight} from './WebMediaPreflight'
+import {WebMediaPreflight} from './WebMediaPreflightPanel'
 import type {WebLocalReference} from './webPromptTools'
 export {createDemoWebCatalog} from './webCreatorModel'
 import './webCreatorDesk.css'
