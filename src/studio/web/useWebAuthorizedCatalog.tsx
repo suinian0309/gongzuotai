@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {loadWebCatalogGroups,loadWebCatalogModels,loadWebMediaSpec,loadWebMediaQuote,type WebCatalogGroups,type WebMediaSpec,type WebMediaQuoteRequest,type WebMediaQuote,type WebCatalogStatus} from './webCatalogClient'
 import type {WebModel} from './webCreatorModel'
-export const catalogMessages:Record<WebCatalogStatus,string>={ready:'已读取本账户可见的目录。','signed-out':'此浏览器未登录本站。',expired:'本站会话已过期。',unavailable:'本站尚未注册 Web 目录服务。',forbidden:'当前账户无权限读取该目录或规格。','not-determined':'站点尚不能确定此规格或价格。','rate-limited':'站点要求稍后再试，本页不会自动重试。','invalid-request':'当前选择不是可用的规格。',offline:'设备离线。','network-error':'网络连接中断。','service-error':'站点暂不可用。','invalid-response':'站点响应未通过合同核对。',aborted:'本次读取已取消。'}
+export const catalogMessages:Record<WebCatalogStatus,string>={'not-found':'原组和当前绑定内未找到此操作。',ready:'已读取本账户可见的目录。','signed-out':'此浏览器未登录本站。',expired:'本站会话已过期。',unavailable:'本站尚未注册 Web 目录服务。',forbidden:'当前账户无权限读取该目录或规格。','not-determined':'站点尚不能确定此规格或价格。','rate-limited':'站点要求稍后再试，本页不会自动重试。','invalid-request':'当前选择不是可用的规格。',offline:'设备离线。','network-error':'网络连接中断。','service-error':'站点暂不可用。','invalid-response':'站点响应未通过合同核对。',aborted:'本次读取已取消。'}
 type Data={groups?:WebCatalogGroups;groupId?:number;models:string[];spec?:WebMediaSpec;env?:'b-test'|'production'}
 const empty=():Data=>({models:[]})
 const validSeconds=(s:WebMediaSpec,n:number)=>Number.isSafeInteger(n)&&n>=s.minSeconds&&n<=s.maxSeconds&&(n-s.minSeconds)%s.stepSeconds===0

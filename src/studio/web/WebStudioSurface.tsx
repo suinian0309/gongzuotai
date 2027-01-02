@@ -16,6 +16,7 @@ const WebSkills=lazy(()=>import('./WebSkillLibrary').then(x=>({default:x.WebSkil
 const WebCreator=lazy(()=>import('./WebCreatorDesk'))
 const WebCanvas=lazy(()=>import('./WebCanvasDesk').then(x=>({default:x.WebCanvasDesk})))
 const WebDirector=lazy(()=>import('./WebDirectorDesk').then(x=>({default:x.WebDirectorDesk})))
+const WebTaskReceipts=lazy(()=>import('./WebTaskReceipts').then(x=>({default:x.WebTaskReceipts})))
 const WebProjectVault=lazy(()=>import('./WebProjectVault').then(x=>({default:x.WebProjectVault})))
 const WebAccount=lazy(()=>import('./WebAccountSurface').then(x=>({default:x.WebAccountSurface})))
 type Props={workspace:Workspace;onRestore:(a:import('../ProjectTransfer').ProjectArchive)=>Promise<void>;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
@@ -50,6 +51,7 @@ export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenPro
  {route==='profile'&&<Suspense fallback={<p>正在打开个人中心…</p>}><WebAccount workspace={workspace}/></Suspense>}
  {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
+ {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开任务回执…</p>}><WebTaskReceipts/></Suspense>}
  {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}

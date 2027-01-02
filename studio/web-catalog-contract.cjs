@@ -3,7 +3,7 @@
 'use strict'
 const PATHS={
  groups:'/studio/api/session/catalog/groups',models:'/studio/api/session/catalog/models',
- spec:'/studio/api/session/catalog/spec',quote:'/studio/api/session/catalog/quote'
+ spec:'/studio/api/session/catalog/spec',quote:'/studio/api/session/catalog/quote',task:'/studio/api/session/tasks/receipt'
 }
 class CatalogStatus extends Error{constructor(code,state){super(state);this.code=code;this.state=state}}
 const fail=(code,state)=>{throw new CatalogStatus(code,state)}
@@ -13,6 +13,7 @@ const positive=v=>Number.isSafeInteger(v)&&v>0
 const knownResolution=v=>v==='720p'||v==='1080p'
 const secretLike=v=>/(?:https?:\/\/|(?:^|\W)(?:sk-(?:proj-)?[A-Za-z0-9_-]{8,}|aat\.[A-Za-z0-9_-]{12,}|art_[A-Za-z0-9_-]{12,}|Bearer\s+|(?:api[_-]?key|token|cookie|password)\s*[:=]))/i.test(v)
 const modelId=v=>typeof v==='string'&&/^[A-Za-z0-9._:/+@-]{1,160}$/.test(v)&&!secretLike(v)
+const operationId=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const groupName=v=>typeof v==='string'&&v.length<=120&&!!v.trim()&&!/[\u0000-\u001f\u007f]/.test(v)&&!secretLike(v)
 const integer=v=>typeof v==='string'&&/^[1-9]\d{0,15}$/.test(v)&&positive(Number(v))?Number(v):undefined
 function parseCatalogRequest(url){
@@ -24,10 +25,11 @@ function parseCatalogRequest(url){
  if(kind==='groups'){if(question!==-1)fail(400,'invalid-request');return {kind}}
  if(question<0)fail(400,'invalid-request')
  const params=new URLSearchParams(url.slice(question+1))
- const allowed=kind==='models'?['groupId']:kind==='spec'?['groupId','modelId']:['groupId','modelId','seconds','resolution']
+ const allowed=kind==='task'?['groupId','operationId']:kind==='models'?['groupId']:kind==='spec'?['groupId','modelId']:['groupId','modelId','seconds','resolution']
  if([...params.keys()].length!==allowed.length||allowed.some(k=>params.getAll(k).length!==1)||[...params.keys()].some(k=>!allowed.includes(k)))fail(400,'invalid-request')
  const groupId=integer(params.get('groupId'))
  if(!groupId)fail(400,'invalid-request')
+ if(kind==='task'){const op=params.get('operationId');if(!operationId(op))fail(400,'invalid-request');return {kind,groupId,operationId:op}}
  if(kind==='models')return {kind,groupId}
  const model=params.get('modelId')
  if(!modelId(model))fail(400,'invalid-request')
@@ -39,10 +41,10 @@ function parseCatalogRequest(url){
 function webCatalogRegistration(v,clientId){
  if(v===undefined)return undefined
  if(clientId==='gongzuotai')throw Error('Desktop-only application is not a registered Web catalog client')
- if(!object(v)||Object.keys(v).some(k=>!['registered','models','mediaRead','mediaQuote'].includes(k))||
-    v.registered!==true||v.models!==true||typeof v.mediaRead!=='boolean'||typeof v.mediaQuote!=='boolean'||v.mediaQuote&&!v.mediaRead)
+ if(!object(v)||Object.keys(v).some(k=>!['registered','models','mediaRead','mediaQuote','mediaTasks'].includes(k))||
+    v.registered!==true||v.models!==true||typeof v.mediaRead!=='boolean'||typeof v.mediaQuote!=='boolean'||v.mediaQuote&&!v.mediaRead||v.mediaTasks!==undefined&&(typeof v.mediaTasks!=='boolean'||v.mediaTasks&&!v.mediaRead))
   throw Error('Catalog requires an existing explicitly registered Web client and its read capabilities')
- return {registered:true,models:true,mediaRead:v.mediaRead,mediaQuote:v.mediaQuote}
+ return {registered:true,models:true,mediaRead:v.mediaRead,mediaQuote:v.mediaQuote,...(v.mediaTasks?{mediaTasks:true}:{})}
 }
 function sameCatalogQuery(a,b){
  return object(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>Object.prototype.hasOwnProperty.call(a,k)&&a[k]===v)
@@ -61,7 +63,8 @@ function groupsProjection(binding,registration,raw){
   return {groupId:item.id,name:item.name.trim(),isDefault:item.default,protocol:item.protocol,billingMode:item.billing_mode}
  })
  const mediaRead=registration.mediaRead&&binding.scopes.includes('media:read')&&v.media_read===true
- return {groups,mediaRead,mediaQuote:mediaRead&&registration.mediaQuote&&binding.scopes.includes('media:quote')&&v.media_quote===true,
+ const mediaTasks=!!(mediaRead&&registration.mediaTasks&&binding.scopes.includes('media:tasks:read')&&v.media_tasks===true&&v.media_task_path==='/api/v1/app-oauth/media-task')
+ return {groups,mediaRead,...(mediaTasks?{mediaTasks:true}:{}),mediaQuote:mediaRead&&registration.mediaQuote&&binding.scopes.includes('media:quote')&&v.media_quote===true,
   mediaInvoke:false,submissionAuthorized:false}
 }
 function modelsProjection(groupId,raw){
@@ -97,13 +100,23 @@ function quoteProjection(query,raw){
   pricingUnit:'per_clip',amount:v.amount,currency:'USD',quotedAt:new Date(v.quoted_at).toISOString(),
   snapshotOnly:true,requiresConfirmation:true,submissionAuthorized:false,mediaInvoke:false}
 }
-function checkProviderStatus(status){
+function taskProjection(q,raw){
+ const v=body(raw)
+ if(v.operation_id!==q.operationId||!operationId(v.operation_id)||typeof v.task_id!=='string'||!/^video_proxy_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v.task_id)||
+    v.model!=='doubao-seedance-2.0-fast'||v.seconds!==15||v.resolution!=='720p'||typeof v.precharged_amount!=='string'||!/^(?:0|[1-9]\d{0,11})\.\d{8}$/.test(v.precharged_amount)||
+    !['reserved','sending','review','submitted','capture','refund','settled','refunded'].includes(v.state)||typeof v.status!=='string'||!/^[a-z][a-z0-9_-]{0,39}$/.test(v.status)||
+    typeof v.created_at!=='string'||v.created_at.length>64||!/^\d{4}-\d{2}-\d{2}T/.test(v.created_at)||!Number.isFinite(Date.parse(v.created_at))||v.automatic_retry!==false)bad()
+ return {groupId:q.groupId,operationId:v.operation_id,taskId:v.task_id,model:v.model,seconds:v.seconds,resolution:v.resolution,prechargedAmount:v.precharged_amount,
+ state:v.state,status:v.status,createdAt:new Date(v.created_at).toISOString(),automaticRetry:false}
+}
+function checkProviderStatus(status,kind){
  if(status===200)return
  if(status===400)fail(400,'invalid-request')
  if(status===401)fail(401,'expired')
  if(status===403)fail(403,'forbidden')
  if(status===409)fail(409,'not-determined')
  if(status===429)fail(429,'rate-limited')
+ if(kind==='task'&&status===404)fail(404,'not-found')
  if(status===404||status===501)fail(501,'unavailable')
  throw Error('Catalog provider failed')
 }
@@ -120,9 +133,12 @@ async function readAuthorizedCatalog({binding,registration,query,read}){
   if(!registration.mediaQuote)fail(501,'unavailable')
   if(!binding.scopes.includes('media:quote'))fail(403,'forbidden')
  }
+ if(query.kind==='task'&&(!registration.mediaTasks||!registration.mediaRead))fail(501,'unavailable')
+ if(query.kind==='task'&&(!binding.scopes.includes('media:read')||!binding.scopes.includes('media:tasks:read')))fail(403,'forbidden')
  const groups=groupsProjection(binding,registration,await read({kind:'groups'}))
  if(query.kind==='groups')return groups
  if(!groups.groups.some(g=>g.groupId===query.groupId))fail(403,'forbidden')
+ if(query.kind==='task'){if(!groups.mediaTasks)fail(403,'forbidden');return taskProjection(query,await read(query))}
  if((query.kind==='spec'||query.kind==='quote')&&!groups.mediaRead)fail(403,'forbidden')
  if(query.kind==='quote'&&!groups.mediaQuote)fail(403,'forbidden')
  const models=modelsProjection(query.groupId,await read({kind:'models',groupId:query.groupId}))

@@ -23,8 +23,9 @@ function upstream(b,q){
    snapshot_only:true,requires_confirmation:true,submission_authorized:false,procurement_cost:'fixture-hidden'}}
  return {binding:b,query:q,status:200,response}
 }
-async function fixture(t,{registered=true}={}){
+async function fixture(t,{registered=true,tasks=false}={}){
  const A=binding(101,[7,8],all),B=binding(102,[9],all),C=binding(103,[10],['models:read']),D=binding(104,[11],['models:read','media:read'])
+ if(tasks)A.scopes.push('media:tasks:read')
  const sessions=new Map([A,B,C,D].map(b=>[b.sessionRef,b])),queue=[],sockets=new WeakMap(),agents=[],reads=[]
  let read=async (b,q)=>upstream(b,q)
  const adapter={
@@ -40,6 +41,7 @@ async function fixture(t,{registered=true}={}){
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
  const origin='http://127.0.0.1:'+server.address().port
  const sites=[101,102,103,104].map(registered?registration:identity)
+ if(tasks)for(const site of sites)site.webCatalog.mediaTasks=true
  route=createWebAccountRoutes({origin,sites,adapter,timeoutMs:1000})
  t.after(async()=>{for(const a of agents)a.destroy();server.closeAllConnections();await new Promise(ok=>server.close(ok))})
  function client(b){
@@ -54,6 +56,19 @@ async function fixture(t,{registered=true}={}){
  }
  return {A,B,C,D,sessions,reads,client,setProvider:f=>{read=f}}
 }
+test('original-operation receipt needs independent scope, original group, lease and exact candidate SKU',async t=>{
+ const f=await fixture(t,{tasks:true}),a=f.client(f.A),b=f.client(f.B),operationId='11111111-2222-4333-8444-555555555555'
+ const url=(g)=>path('task',{groupId:g,operationId})
+ let state='review',receiptStatus=200
+ f.setProvider(async(binding,q)=>{if(q.kind==='groups'){const u=upstream(binding,q);Object.assign(u.response.data,{media_tasks:true,media_task_path:'/api/v1/app-oauth/media-task'});return u}
+ if(q.kind!=='task')throw Error('unrequested provider operation')
+ return {binding,query:q,status:receiptStatus,response:{code:0,data:{operation_id:operationId,task_id:'video_proxy_'+operationId,model:'doubao-seedance-2.0-fast',seconds:15,resolution:'720p',precharged_amount:'0.10000001',state,status:'pending',created_at:new Date().toISOString(),automatic_retry:false,private:'fixture-hidden'}}}})
+ assert.equal((await b(url(9))).code,403);assert.equal((await a(path('task',{groupId:7,operationId:'not-original'}))).code,400)
+ const res=await a(url(7));assert.equal(res.code,200);assert.equal(res.body.data.prechargedAmount,'0.10000001');assert.equal(res.body.data.automaticRetry,false);assert(!res.raw.includes('fixture-hidden'))
+ assert.equal((await a(url(7))).code,429);assert.equal(f.reads.filter(q=>q.kind==='task').length,1,'no retry')
+ await new Promise(ok=>setTimeout(ok,1050));receiptStatus=404;const missing=await a(url(8));assert.deepEqual(missing.body,{version:1,state:'not-found'});assert.equal(missing.code,404)
+ await new Promise(ok=>setTimeout(ok,1050));receiptStatus=200;state='unknown-future-state';assert.equal((await a(url(7))).code,502)
+})
 const quoteParams=(groupId,seconds=4,resolution='720p')=>({groupId,modelId:model,seconds,resolution})
 test('explicit Web registration required; no Desktop token fallback or default provider',async t=>{
  const f=await fixture(t,{registered:false}),a=f.client(f.A)

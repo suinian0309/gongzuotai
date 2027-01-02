@@ -127,6 +127,7 @@ function bounded(promise,signal){
  * are passed into the provider. Binding/sessionRef are internal non-credential identifiers.
  */
 function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
+ const receiptReads=new Map()
  const allowedOrigin=canonicalOrigin(origin,true)
  if(!allowedOrigin)throw Error('Invalid Web account origin')
  const registrations=sites.map(site=>({...siteOf(site),webCatalog:webCatalogRegistration(site.webCatalog,site.clientId)}))
@@ -151,7 +152,7 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
   const closed=()=>{if(!res.writableEnded)controller.abort()}
   res.once('close',closed);req.once('aborted',closed)
   const call=fn=>bounded(fn,signal)
-  let catalogEnvironment={}
+  let catalogEnvironment={},releaseReceipt
   try{
    const resolved=await call(()=>adapter.resolveSession(req,{signal}))
    if(!object(resolved))invalid()
@@ -176,12 +177,15 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
      if(await call(()=>adapter.isSessionCurrent(frozen,{signal}))!==true)throw new CatalogStatus(401,'signed-out')
      if(binding.expiresAt<=Date.now())throw new CatalogStatus(401,'expired')
     }
+    if(catalog.kind==='task'&&registration.webCatalog.mediaTasks&&binding.scopes.includes('media:tasks:read')){await ensureLive()
+     const now=Date.now(),key=JSON.stringify([binding.environment,binding.region,binding.issuer,binding.tenantId,binding.clientId,binding.subject]);for(const [k,v] of receiptReads)if(!v.active&&now-v.at>=1000)receiptReads.delete(k)
+     if(receiptReads.has(key)||receiptReads.size>=1024)throw new CatalogStatus(429,'rate-limited');const item={at:now,active:true};receiptReads.set(key,item);releaseReceipt=()=>{item.active=false}}
     const read=async request=>{
      await ensureLive()
      const q=Object.freeze({...request})
      const result=await call(()=>adapter.readCatalog(frozen,q,{signal}))
      if(!object(result)||!sameBinding(binding,bindingOf(result.binding))||!sameCatalogQuery(result.query,q))invalid()
-     checkProviderStatus(result.status)
+     checkProviderStatus(result.status,q.kind)
      return result.response
     }
     const data=await readAuthorizedCatalog({binding,registration:registration.webCatalog,query:catalog,read})
@@ -201,7 +205,7 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
    if(catalog&&e instanceof CatalogStatus)return send(res,e.code,envelope(e.state,e.code===401?catalogEnvironment:{}))
    return send(res,signal.aborted?503:502,envelope('service-error'))
   }finally{
-   clearTimeout(timer);res.off('close',closed);req.off('aborted',closed)
+   releaseReceipt?.();clearTimeout(timer);res.off('close',closed);req.off('aborted',closed)
   }
  }
 }

@@ -51,6 +51,14 @@ data 形状：
 
 每个选组请求先按会话授权组校验，再重新读取当前真实授权目录和相应组模型；规格与售价资源须返回完全相符的组/模型，报价之前重新读取同组规格并严格验证秒数范围和步长。每次 provider 读取前和响应前均核对会话生命周期。拒绝错绑定/错组/错模型/不确定规格价格、异常精度及违反静态禁止调用的标志；不会换组、尝试普通 Key、POST、生成、查询供应商或扣费。
 
+## Web 任务中心：已有视频原操作的账务回执
+
+专门的 Web 登记可在 `webCatalog` 增加 `mediaTasks:true`；同时要求 `models:read media:read media:tasks:read` 以及上游目录明示 `media_tasks:true` 和固定的 `/api/v1/app-oauth/media-task`。**不是 media:invoke，不需要 media:quote，不能分配新 Key。** 具体受限产品和静态创建门控见 Sub2API 候选 `1617393:docs/studio-media-tasks-contract.md`；该候选实际文档限定已登记桌面，Web 正式注册仍未验收。
+
+在「任务中心 → 已有视频任务」显式读取原授权组，输入已有操作的规范小写 UUIDv4 并手动查询。Web BFF 的 `GET /studio/api/session/tasks/receipt?groupId=…&operationId=…` 重查当前会话、原组目录和已有授权，通过仅限同一绑定的 `readCatalog(binding,{kind:'task',groupId,operationId},{signal})` 读取原操作。实际网关适配须只使用受信 issuer、原组和原有 app binding，不传提示词、不访问供应商。服务实例对各稳定账户最多每秒一次、最多一笔进行中；不轮询，不切组重发，不生成操作号。多实例部署需统一限流。
+
+投影严格限定原操作号、网关任务 ID、已核实单一候选规格（15 秒 720p）、八位原币预扣、本站任务状态、本站账务状态以及创建时间。没有供应商任务 ID、输出 URL、正文或真实支付推断。`reserved/sending/review/submitted/capture/refund/settled/refunded` 不互相替代；404 只表示当前原组/绑定未查到，不能说明未收费或许可另开单。失败、换组或会话过期清除旧回执，原操作号不落客户端存储或日志。浏览器完整入口测试（下列测试同组运行）包含合成待核对与另一组未找到的恢复场景。
+
 ## 验证（合成数据，非真实售价）
 
 - node --test studio/tests/web-catalog-routes.test.cjs：真实 localhost HTTP 组/租户/会话隔离，不同组同一模型的八位金额，注册/scope/参数保护，过期/撤销、候选错误、未知与限流。
