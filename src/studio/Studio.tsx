@@ -3,6 +3,8 @@ import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,F
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
 import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,normalizeWorkspace,type Workspace,type WorkspaceHostTransport,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
+import {ProjectTransferPanel} from './ProjectTransferPanel'
+import {projectForCatalog} from './catalogProject'
 import {BriefDesk} from './BriefDesk'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {VideoControls,WritingDesk} from './CreationTools'
@@ -17,7 +19,7 @@ import {listEcomTargets,applyEcomResult} from './editors/ecomTargets'
 import {listStoryboardTargets,applyStoryboardVideoResult} from './editors/storyboardTargets'
 import {AccountPanel,type DshAccountTransport} from './AccountPanel'
 import {downloadEditorFile} from './editors/downloadEditorFile'
-import sheet from './templates.png?inline'
+import {StarterPoster} from './StarterPoster'
 import {MediaPanel} from './MediaPanel'
 import {clipSpec} from './creation'
 import css from './studio.css?raw'
@@ -39,7 +41,7 @@ const statusLabels:Record<StudioLog['status'],string>={running:'处理中',queue
 const featured=[0,3,4]
 type Reference = NonNullable<RequestData['images']>[number]
 function Artwork({index}:{index:number}) {
-  return <span className="ks-art"><img alt={presets[index][0]} src={sheet} style={{transform:'translate('+ (index%2?-75:-25)+'%,'+(-(Math.floor(index/2)+0.5)*100/3)+'%)'}}/></span>
+  return <StarterPoster index={index} label={presets[index][0]}/>
 }
 function safeMedia(value:string,kind:number){
   if(/^https:\/\//i.test(value)) return value
@@ -600,7 +602,17 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       {!history.length&&<div className="ks-empty"><ListChecks size={48}/><h3>暂无任务记录</h3><p>每次显式发送生成请求后，这里将记录实际处理状态。</p></div>}
       {history.map(l=><div className="ks-log-row" key={l.id}><span className={'ks-tag '+l.status}>{statusLabels[l.status]}</span><div><b>{l.prompt.slice(0,80)}</b><small>{titles[l.kind]} · {l.model} · {when(l.createdAt)}{l.link?' · '+(projectOf(l.link.projectId)?.title||'已删除项目'):''}</small>{l.message&&<p>{l.message}</p>}</div>{l.workId&&works.some(w=>w.id===l.workId)&&<button onClick={()=>openWork(works.find(w=>w.id===l.workId)!)}>结果 <ArrowRight/></button>}</div>)}</div>}
     {page===5&&<div className="ks-manager ks-settings"><button disabled={busy} onClick={()=>open(back,true)}><ArrowLeft/>返回</button><div className="ks-section-head"><div><small>CONNECTION & MODELS</small><h2>连接 Kejicode</h2><p>统一网关 · 模型分类 · 会话密钥</p></div></div>
-      <AccountPanel disabled={busy} dsh={accountHost}/>
+      <AccountPanel disabled={busy} dsh={accountHost} onPickCatalog={choice=>{
+        if(!loaded||!storageReady||busy||hostBlocked.current||projects.length>=maxProjects){say('当前工作区无法创建草稿；请先恢复可写状态或整理项目');return}
+        try{const p=projectForCatalog(choice);setProjects(old=>[p,...old]);setActiveId(p.id);open(6);say('已存为本机工坊草稿；未绑定 API Key、未生成、未扣费。')}catch(e){say(e instanceof Error?e.message:'无法创建目录草稿')}
+      }}/>
+      <ProjectTransferPanel workspace={{works,projects,logs,task,batchQueue}} activeProjectId={activeId} disabled={!loaded||!storageReady||busy||batchRunning||batchPolling||tracking||!!task||hostBlocked.current} onCommit={async(next,selected)=>{
+        if(locked.current||batchRunning||batchPolling||tracking||live.current.task||hostBlocked.current)throw Error('请在工作区空闲时重试，未写入')
+        const before=live.current;if(before.works!==works||before.projects!==projects)throw Error('项目已变化，请重新预检')
+        locked.current=true;wait(true)
+        try{await persistWorkspace({...before,works:next.works,projects:next.projects,batchQueue:queueRef.current});save(next.works);setProjects(next.projects);if(selected)setActiveId(selected);else if(activeId&&!next.projects.some(p=>p.id===activeId))setActiveId('')}
+        finally{locked.current=false;wait(false)}
+      }}/>
       {workspaceHost&&!deviceOnly.current&&<section className="ks-settings-panel"><h3>Host 工作区存储</h3><p>{hostBlocked.current?'Host 版本冲突或不可用；批量收费请求暂停，仍保留独立浏览器恢复副本。':'现有认证 Host 的版本化 SQLite 存储。浏览器旧工作区保留。'}</p><button disabled={busy} onClick={()=>void loadWorkspace('host-recovery').then(w=>downloadEditorFile(new Blob([JSON.stringify(w)],{type:'application/json'}),'KejicodeStudio-host-recovery.json')).catch(()=>say('无法导出恢复副本'))}>导出本地 Host 恢复副本 JSON</button><small>该副本只供人工核对和恢复，不自动覆盖 Host 数据。</small></section>}
       <div className="ks-settings-panel"><b>网关接入</b><p>{endpoint||'构建未设置网关地址'}</p>
       <label>API Key<input type="password" disabled={busy} autoComplete="off" value={key} onChange={e=>{setKey(e.target.value.trim());setModels([]);choose({});setTracking(false);say('')}}/></label>
