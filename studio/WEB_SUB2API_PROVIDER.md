@@ -49,3 +49,19 @@ runner 仅接受精确预定回环端口、上述两域名、owner-only 0600 配
 ### 2027-01-02 15:22:51 北京 · 实际双项目本机验收完成
 
 后端专组在家庭主机 WSL 的隔离环境实测：Sub2API `6ebe8ff` 实际 Go/Gin + PostgreSQL（独立临时数据），Studio `d31f68c` 联合 runner 及适配器源码（非 mock issuer）。两端 HTTPS、严格临时 CA 验证、精确 `.test` DNS 进程内回环映射；两个独立合成用户使用实际登录 JWT、实际 OAuth preview/decision 与真实 Basic/PKCE 兑换。Studio 精确读取各自钱包，重开本机 SQLite 权威后有效，分别退出、隔离访问，两次真实 issuer revoke 成功。Node runner 和后端 Go fixture 均退出 0，后端测试时长 25.54s。Go PostgreSQL 后验检查：`sessions=2, revoked=2, active=0, keys=0, usage=0`，两个合成账户余额未改变、会话归属正确。临时凭据、证书和 PG 由后端专组按 fixture 边界清理；未接实际 B/A、未访问生产用户、未请求模型或支付。该联合验收由主控协调与后端专组执行；云端协议回归 22/22 单独通过。公网正式登记、生产宿主凭据保险库/恢复和实际 B 发布仍未完成。
+
+### 真实前端浏览器联合 runner（合成独立环境）
+
+API runner 外，`studio/tests/sub2api-web-browser-live-fixture.cjs` 使用 B 的真实构建登录页面及授权组件、Studio 的真实 Web 构建，**两个独立的 Chromium 上下文**（1280/390）。没有注入 JWT、浏览器 token、Cookie 或 OAuth callback；实际在登录表单输入两位临时合成用户的 email/password，实际点击授权页确认并观察跳回 BFF callback；真实个人中心显示各自精确余额，重开 Studio SQLite 权威后仍可读，分别退出、确认另一用户不受影响、通过实际 issuer revoke 清理两次会话。仅浏览器测试完成才写 `done` 给 Go 端做 SQL 后验。
+
+同一 WSL 运行真实 Go fixture（固定 `.test` 域和约定端口、临时 PG）；`ready.json` 的 users 增加临时合成 `email/password`，仍只保存在 owner-only 本地目录，由 Go fixture 生成与清理。Studio 必须以当前源码真实 Vite build，`STUDIO_URL=https://fixture.invalid/v1`；例如：
+
+```sh
+STUDIO_TEST_CHROMIUM=/absolute/private/chromium \
+STUDIO_TEST_CERTUTIL=/absolute/private/certutil \
+STUDIO_TEST_WEB_ROOT=/absolute/studio/.artifacts/web \
+NODE_PATH=/absolute/private/node_modules \
+node studio/tests/sub2api-web-browser-live-fixture.cjs /absolute/private/ready.json
+```
+
+runner 可用 `playwright-core` 或 `playwright`，不会自行下载。临时 HOME 的两个 NSS 库只导入本次 CA；证书校验开启，浏览器 DNS 精确映射两个 `.test` 名→127.0.0.1、其余域不可解析、明确禁代理；Playwright 只允许本机 origin/data/blob，记录并拦截其他请求。不修改系统证书或 hosts，未通过时只输出失败阶段，不输出任何密码、JWT、授权code、token、secret、原始页面内容或回调 URL。仅保存合成个人中心的截屏到私有 `studio-browser-evidence/` 供复核，独立浏览器资料/CA 库及 Studio 临时会话数据库在退出后删除。此 runner 与 API runner 不同时争用端口；真正前端在同机实际执行的结果另记录，绝非仅凭构建或脚本存在宣称成功。
