@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {lazy,useEffect,useRef,useState} from 'react'
 import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,Folder,Key,SquaresFour,ListChecks,BookOpen,Plus,Stack,ChartBar,CaretRight,CheckCircle,MagnifyingGlass,CirclesFour} from '@phosphor-icons/react'
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
 import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,normalizeWorkspace,type Workspace,type WorkspaceHostTransport,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
@@ -6,7 +6,13 @@ import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDo
 import {ProjectTransferPanel} from './ProjectTransferPanel'
 import {projectForCatalog} from './catalogProject'
 import {useDraftRecovery,DraftRecoveryPanel} from './DraftRecovery'
+import {changeStageAssetReference,assetDeletionImpact,workBelongsToProject,type StageAssetMode} from './ProjectAssetReferences'
+
+import {putCheckpoint,removeCheckpoint,addHistoryCopy,undoHistoryCopy,checkpointWorkIds,historyWorkspaceFits} from './projectHistory'
+
+import {ProjectToolShelf,type ProjectTool} from './ProjectToolShelf'
 import {DeliveryDesk} from './DeliveryDesk'
+import {PlatformCapabilities} from './PlatformCapabilities'
 import {BriefDesk} from './BriefDesk'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {VideoControls,WritingDesk} from './CreationTools'
@@ -27,6 +33,8 @@ import {clipSpec} from './creation'
 import css from './studio.css?raw'
 import mediaStyle from './media.css?raw'
 
+const ProjectHistoryPanel=lazy(()=>import('./ProjectHistoryPanel'))
+const MaterialHandoffPanel=lazy(()=>import('./MaterialHandoffPanel').then(m=>({default:m.MaterialHandoffPanel})))
 const presets=[
   ['雪峰之旅','金色晨光中的小人物站在山谷，远处雪山与日出染成粉色，电影摄影质感。'],
   ['运动写真','银色运动墨镜与蓝色背景，发丝迎风飞舞，清爽的人像摄影。'],
@@ -99,7 +107,6 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const draftRecovery=useDraftRecovery({text:draft,dirty,scope:loaded?'device':null})
   const [references,setReferences]=useState<Reference[]>([]),[allModels,setAllModels]=useState(false)
   const [gallery,showGallery]=useState(false),[mobileMenu,setMobileMenu]=useState(false)
-  const [archiveOpen,setArchiveOpen]=useState(false)
   const [back,returnTo]=useState(0)
   const [batchQueue,setBatchQueue]=useState<BatchQueue>([]),[batchDraft,setBatchDraft]=useState<BatchDraftItem[]>([]),[batchRunning,setBatchRunning]=useState(false)
   const [batchPolling,setBatchPolling]=useState(false)
@@ -485,10 +492,20 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       loadDraft(w)
     }
     open(w.kind);view(w);write(old=>({...old,[w.kind]:w.prompt}));setStageLink(w.link)}
+  function changeAssetRef(projectId:string,stageId:string,workId:string,mode:StageAssetMode){
+    if(!loaded||!storageReady||busy||hostBlocked.current)throw Error('工作区暂不可写')
+    const before=live.current
+    const next=changeStageAssetReference(before.projects,before.works,projectId,stageId,workId,mode)
+    live.current={...before,projects:next};setProjects(next)
+  }
   function removeWork(w:Work){
+    const versions=live.current.projects.filter(p=>checkpointWorkIds(p).has(w.id))
+    if(versions.length){say('作品仍被以下工程的版本历史引用：'+versions.slice(0,3).map(p=>p.title).join('、')+'。请保留原件或先清理相关版本。');return}
+    const impact=assetDeletionImpact({...live.current,batchQueue:queueRef.current},w.id)
+    if(impact.blocked){say(impact.message);return}
     if(!window.confirm('仅删除此设备中的作品记录？'))return
     save(old=>old.filter(x=>x.id!==w.id));if(current?.id===w.id)view(undefined)
-    setProjects(old=>old.map(p=>({...p,stages:p.stages.map(s=>({...s,workIds:s.workIds.filter(id=>id!==w.id)}))})))
+
   }
   function exportWork(w:Work){
     const android=(window as Window & {StudioAndroid?:{save:(s:string)=>void}}).StudioAndroid
@@ -522,7 +539,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     {models.length>0&&!submit&&<button className="ks-action" disabled={!loaded||busy||!prompt.trim()||!model} onClick={()=>void run('generate')}><Lightning/>{busy?'处理中…':page===1&&references.length?'编辑图片':'生成'+titles[page]}</button>}
     <small>生成只在点击后发送请求，将使用账户额度。</small>
   </div>
-  const assets=works.filter(w=>(!assetKind||w.kind===assetKind)&&(!assetProject||w.link?.projectId===assetProject)&&(!assetQuery||w.prompt.toLowerCase().includes(assetQuery.toLowerCase())))
+  const assets=works.filter(w=>(!assetKind||w.kind===assetKind)&&(!assetProject||workBelongsToProject(projects,w,assetProject))&&(!assetQuery||w.prompt.toLowerCase().includes(assetQuery.toLowerCase())))
   const history=logs.filter(l=>(!logFilter||l.status===logFilter)&&(!logQuery||[l.prompt,l.model].some(x=>x.toLowerCase().includes(logQuery.toLowerCase()))))
   const renderWorks=(list:Work[])=>list.map(w=><div className="ks-work-row" key={w.id}>
     <button className="ks-asset-preview" onClick={()=>openWork(w)}>{w.kind===1?<Image size={26}/>:w.kind===2?<VideoCamera size={26}/>:<NotePencil size={26}/>}<span><b>{w.prompt.slice(0,75)||titles[w.kind]}</b><small>{titles[w.kind]} · {when(w.createdAt)}{w.link?' · '+(projectOf(w.link.projectId)?.title||'已删除项目'):''}</small></span></button>
@@ -535,6 +552,21 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         try{await persistWorkspace({...before,works:next.works,projects:next.projects,batchQueue:queueRef.current});save(next.works);setProjects(next.projects);if(selected)setActiveId(selected);else if(activeId&&!next.projects.some(p=>p.id===activeId))setActiveId('')}
         finally{locked.current=false;wait(false)}
       }}/>
+  async function changeProjectHistory(fn:(ws:Workspace)=>StudioProject[]){
+    if(!loaded||!storageReady||hostBlocked.current||locked.current||busy||batchRunning||batchPolling||tracking||live.current.task)throw Error('请在工作区空闲且可写时再操作；未更改项目')
+    const before=live.current,ws={...before,batchQueue:queueRef.current},next={...ws,projects:fn(ws)}
+    if(!historyWorkspaceFits(next))throw Error('保存后将超出本机工作区容量；请先整理或备份')
+    locked.current=true;wait(true)
+    try{await persistWorkspace(next);live.current={...before,projects:next.projects};setProjects(next.projects)}
+    finally{locked.current=false;wait(false)}
+  }
+  const selectedProject=projectOf(activeId)
+  const projectTools:ProjectTool[]=[{key:'archive',label:'工程文件：备份 / 恢复',content:projectArchivePanel}]
+  if(selectedProject)projectTools.push({key:'delivery',label:'交付核对',content:<DeliveryDesk project={selectedProject} workspace={{projects,works,logs,task,batchQueue}} onOpen={openWork} onTasks={()=>open(7)}/>})
+  if(selectedProject)projectTools.push({key:'history',label:'版本历史',content:<ProjectHistoryPanel project={selectedProject} projects={projects} works={works} disabled={!loaded||!storageReady||busy||hostBlocked.current||batchRunning||batchPolling||tracking||!!task}
+    onAdd={(id,c)=>changeProjectHistory(w=>putCheckpoint(w.projects,id,c))} onRemove={(id,c)=>changeProjectHistory(w=>removeCheckpoint(w.projects,id,c))}
+    onRestore={r=>changeProjectHistory(w=>addHistoryCopy(w,r).projects)} onUndo={r=>changeProjectHistory(w=>undoHistoryCopy(w,r).projects)}/>})
+  projectTools.push({key:'manifest',label:'大素材交接',content:<MaterialHandoffPanel workspace={{projects,works,logs,task,batchQueue}} activeProjectId={activeId} disabled={!loaded||busy}/>})
   return <div className="pa-root ks ks-pro kc-studio">
     <style>{css+mediaStyle}</style>
     <header className="ks-top"><strong><i>K</i> Kejicode Studio</strong><button className="ks-menu-button" aria-label="打开工作台导航" onClick={()=>setMobileMenu(!mobileMenu)}><CirclesFour/></button>
@@ -584,11 +616,10 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       <div className="ks-recent">{projects.length?projects.slice(0,4).map(p=><button key={p.id} onClick={()=>{setActiveId(p.id);open(6)}}><Folder size={20}/><span><b>{p.title}</b><small>{p.stages.filter(s=>s.status==='done').length}/{p.stages.length} 阶段 · {when(p.updatedAt)}</small></span><CaretRight/></button>):<div className="ks-empty-mini">还没有项目。选择上方工坊，创建第一个工作流。</div>}</div>
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
     </div>}
-    {page===6&&<div className="kc-project-archive"><button type="button" aria-expanded={archiveOpen} onClick={()=>setArchiveOpen(v=>!v)}>{archiveOpen?'收起工程文件':'工程文件：备份 / 恢复'}</button>{archiveOpen&&projectArchivePanel}</div>}
-    {page===6&&projectOf(activeId)&&<DeliveryDesk key={activeId} project={projectOf(activeId)!} workspace={{projects,works,logs,task,batchQueue}} onOpen={openWork} onTasks={()=>open(7)}/>}
+    {page===6&&<ProjectToolShelf tools={projectTools}/>}
     {page===6&&legacy&&projectOf(activeId)&&<button className="ks-context" disabled={busy} title="原版工坊使用独立项目与后端设置" onClick={()=>legacy(projectOf(activeId)?.type)}>进入原版{workflowTemplates.find(w=>w.type===projectOf(activeId)?.type)?.title} · 独立项目 <ArrowRight/></button>}
     {page===6&&editorMaterial&&<section className="ks-manager"><button onClick={()=>setEditorMaterial(undefined)}>返回编辑器</button><h3>选择回填素材：{editorMaterial.target.label}</h3><MaterialPicker works={works} projects={projects} activeProjectId={editorMaterial.projectId} disabled={busy} onImport={archiveMaterial} onSelect={useEditorMaterial}/></section>}
-    {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onOpenClip={id=>{const w=works.find(w=>w.id===id&&w.kind===2);if(w)openWork(w);else say('作品已从素材库移除')}} onSelect={setActiveId} onCreate={createProject}
+    {page===6&&<ProjectWorkspace projects={projects} works={works} assetRefsDisabled={!loaded||!storageReady||busy||hostBlocked.current} onAssetRef={changeAssetRef} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onOpenClip={id=>{const w=works.find(w=>w.id===id&&w.kind===2);if(w)openWork(w);else say('作品已从素材库移除')}} onSelect={setActiveId} onCreate={createProject}
       onDocument={(id,document)=>setProjects(old=>old.map(p=>p.id===id?updateProjectDocument(p,document):p))}
       onRename={(id,title)=>setProjects(old=>old.map(p=>p.id===id?{...p,title,updatedAt:Date.now()}:p))}
       onPrompt={(id,stageId,text)=>changeStage(id,stageId,{prompt:text})}
@@ -636,6 +667,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       {!history.length&&<div className="ks-empty"><ListChecks size={48}/><h3>暂无任务记录</h3><p>每次显式发送生成请求后，这里将记录实际处理状态。</p></div>}
       {history.map(l=><div className="ks-log-row" key={l.id}><span className={'ks-tag '+l.status}>{statusLabels[l.status]}</span><div><b>{l.prompt.slice(0,80)}</b><small>{titles[l.kind]} · {l.model} · {when(l.createdAt)}{l.link?' · '+(projectOf(l.link.projectId)?.title||'已删除项目'):''}</small>{l.message&&<p>{l.message}</p>}</div>{l.workId&&works.some(w=>w.id===l.workId)&&<button onClick={()=>openWork(works.find(w=>w.id===l.workId)!)}>结果 <ArrowRight/></button>}</div>)}</div>}
     {page===5&&<div className="ks-manager ks-settings"><button disabled={busy} onClick={()=>open(back,true)}><ArrowLeft/>返回</button><div className="ks-section-head"><div><small>CONNECTION & MODELS</small><h2>连接 Kejicode</h2><p>统一网关 · 模型分类 · 会话密钥</p></div></div>
+      <PlatformCapabilities workspace={{loaded,storageReady,hostConfigured:!!workspaceHost,hostBlocked:hostBlocked.current,deviceOnly:deviceOnly.current,saveWarning:!!storageWarning}} accountHost={accountHost} endpointConfigured={!!endpoint} disabled={busy}/>
       <AccountPanel disabled={busy} dsh={accountHost} onPickCatalog={choice=>{
         if(!loaded||!storageReady||busy||hostBlocked.current||projects.length>=maxProjects){say('当前工作区无法创建草稿；请先恢复可写状态或整理项目');return}
         try{const p=projectForCatalog(choice);setProjects(old=>[p,...old]);setActiveId(p.id);open(6);say('已存为本机工坊草稿；未绑定 API Key、未生成、未扣费。')}catch(e){say(e instanceof Error?e.message:'无法创建目录草稿')}
