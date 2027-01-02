@@ -23,7 +23,7 @@ window.qaCount=()=>Array.from({length:localStorage.length},(_,i)=>localStorage.k
 `
 const main=`
 const {app,BrowserWindow}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
-app.setPath('userData',path.join(__dirname,'profile'));app.commandLine.appendSwitch('force-prefers-reduced-motion')
+app.on('window-all-closed',()=>{});app.setPath('userData',path.join(__dirname,'profile'));app.commandLine.appendSwitch('force-prefers-reduced-motion')
 const delay=ms=>new Promise(r=>setTimeout(r,ms));const windows=[]
 const win=async(width=1280)=>{const w=new BrowserWindow({show:false,useContentSize:true,width,height:774,webPreferences:{backgroundThrottling:false}});windows.push(w);await w.loadFile(path.join(__dirname,'test.html'));await delay(160);return w}
 const js=(w,t)=>w.webContents.executeJavaScript(t)
@@ -65,7 +65,12 @@ app.whenReady().then(async()=>{
  await js(c,'void(Storage.prototype.setItem=function(){throw new DOMException("fixture quota","QuotaExceededError")})')
  await edit(c,'故障保存正文');await click(c,'同意在此设备保留正文');await check(c,'本机保存失败')
  assert.equal(await js(c,'qaCount()'),0)
- fs.writeFileSync(verdict,'RECOVERY-UI-PASS: consent, two windows, prior-window close, explicit preview/restore, current body protection, capacity, opt-out, isolated scope, discard, storage failure')
+ b.destroy();c.destroy()
+ const crash=await win();await edit(crash,'损坏模拟前已写入的合成正文');await click(crash,'同意在此设备保留正文');await check(crash,'恢复副本已更新')
+ crash.webContents.forcefullyCrashRenderer();await delay(650);crash.destroy()
+ const afterCrash=await win();await click(afterCrash,'查看此设备的恢复副本');await js(afterCrash,'qaSelect()');await delay(180)
+ assert.equal(await js(afterCrash,'document.querySelector("[aria-label=恢复预览]").value'),'损坏模拟前已写入的合成正文')
+ fs.writeFileSync(verdict,'RECOVERY-UI-PASS: consent, two windows, prior-window close, explicit preview/restore, current body protection, capacity, opt-out, isolated scope, discard, storage failure, forced isolated renderer crash')
  app.exit(0)
 }).catch(e=>{fs.writeFileSync(verdict,'RECOVERY-UI-FAIL: '+e.stack);app.exit(1)})
 `
