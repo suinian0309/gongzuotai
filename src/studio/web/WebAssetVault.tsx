@@ -1,8 +1,11 @@
 import {useEffect,useRef,useState} from 'react'
 import {directory,upload,contents,removeAsset,fileType,type AssetDir,type AssetHead} from './webAssetClient'
+import type {Workspace,Work} from '../workspace'
+import {localWork,type WorkTarget} from './webWorkAssets'
+import {FromWork,ToWork} from './WebWorkAssetExchange'
 import './webProjectVault.css'
 const size=(n:number)=>n>=1048576?(n/1048576).toFixed(1)+' MiB':n>=1024?(n/1024).toFixed(1)+' KiB':n+' 字节'
-export function WebAssetVault({onText}:{onText:(s:string)=>void}){
+export function WebAssetVault({onText,workspace,onCopy}:{onText:(s:string)=>void;workspace:Workspace;onCopy:(w:Work,t?:WorkTarget)=>Promise<void>}){
  const [d,dir]=useState<AssetDir>(),[file,pick]=useState<File>(),[owned,own]=useState(false),[selected,select]=useState(''),[remove,confirmRemove]=useState(false),[query,filter]=useState(''),[busy,work]=useState(false),[status,say]=useState('')
  const generation=useRef(0),active=useRef<AbortController>(),picker=useRef<HTMLInputElement>(null)
  function clearFile(){pick(undefined);own(false);if(picker.current)picker.current.value=''}
@@ -17,13 +20,15 @@ export function WebAssetVault({onText}:{onText:(s:string)=>void}){
  const fetchItem=(h:AssetHead,toEditor=false)=>{if(!d)return;void run(async(s,ok)=>{const blob=await contents(d,h,s);if(!ok())return
  if(toEditor){if(h.mime!=='text/plain'||h.bytes>64000)throw Error('仅短文本可带入创作台。');const value=await blob.text();if(!ok())return;if(!value.trim()||value.length>16000)throw Error('文本为空或超过 16,000 字，请下载编辑。');onText(value);return}
  const link=document.createElement('a'),url=URL.createObjectURL(blob);link.href=url;link.download=h.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);say('已将原始文件交给浏览器下载：'+h.name)})}
+ const copy=(h:AssetHead,target?:WorkTarget)=>{if(!d)return;void run(async(s,ok)=>{const blob=await contents(d,h,s);if(!ok())return;const w=await localWork(h,blob);if(!ok())return;await onCopy(w,target);if(ok())say(target?'已保存独立本机作品，并关联到所选工程阶段。':'已保存独立本机作品。可在创作台引用，本机副本不随账户文件移除。')})}
  const erase=()=>{if(!item||!d||!remove)return;void run(async(s,ok)=>{await removeAsset(d,item,s);if(ok()){dir({...d,assets:d.assets.filter(x=>x.id!==item.id),used:d.used-item.bytes});select('');confirmRemove(false);say('已移除所选账户文件，本机副本未改变。')}},true)}
  return <section className="kw-panel kw-assets" aria-label="我的私有素材"><h2>我的私有素材</h2><p>把自己有权保存的原文件放在账户里。在另一台浏览器可以取回原文件；文本还可直接带入创作台。本机作品不会自动上传。</p>
  <button onClick={reload} disabled={busy}>{d?'刷新私有素材':'读取我的私有素材'}</button>{d&&<button onClick={clear}>隐藏账户素材</button>}
  {d&&<><p>{d.assets.length} / {d.maxFiles} 个文件 · 已用 {size(d.used)} / {size(d.capacity)}</p><div className="kw-vault-grid">
  <fieldset disabled={busy||!d.canWrite}><legend>存入一个文件</legend>{!d.canWrite&&<p>当前授权为只读。</p>}<label>选择本机原文件<input ref={picker} aria-label="待保存的素材文件" type="file" accept=".png,.jpg,.jpeg,.webp,.mp4,.txt" onChange={e=>{const f=e.target.files?.[0];own(false);pick(undefined);say('');if(!f)return;if(!fileType(f.name)||!f.size||f.size>d.fileLimit){e.target.value='';say('请选择 16 MiB 以内、名称有效的 PNG、JPEG、WebP、MP4 或 UTF-8 TXT 文件。');return}pick(f)}}/></label>
  {file&&<><p>已选《{file.name}》，{size(file.size)}。原文件可能包含拍摄地点、作者等信息，不会自动去除。</p><label><span><input type="checkbox" aria-label="确认文件权利与上传" checked={owned} onChange={e=>own(e.target.checked)}/> 我有权保存此文件，并同意上传至当前账户。</span></label><button disabled={!owned} onClick={save}>确认上传此素材</button><button onClick={clearFile}>取消选择</button></>}</fieldset>
+ <FromWork key={d.context} works={workspace.works} disabled={busy||!d.canWrite} clear={clearFile} onPrepare={f=>{clearFile();pick(f);say('仅在本机准备，尚未上传。')}}/>
  <fieldset disabled={busy}><legend>使用已有素材</legend><label>按名称查找<input aria-label="搜索账户素材" type="search" value={query} maxLength={100} onChange={e=>{filter(e.target.value);select('');confirmRemove(false)}}/></label><label>账户文件<select aria-label="选择账户素材" value={selected} onChange={e=>{select(e.target.value);confirmRemove(false);say('')}}><option value="">选择一个文件</option>{d.assets.filter(x=>x.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(x=><option key={x.id} value={x.id}>{x.name} · {size(x.bytes)}</option>)}</select></label>
- {item&&<><button onClick={()=>fetchItem(item)}>下载原文件</button>{item.mime==='text/plain'&&item.bytes<=64000&&<button onClick={()=>fetchItem(item,true)}>带入可编辑提示词</button>}{d.canWrite&&!remove&&<button onClick={()=>confirmRemove(true)}>移除账户文件</button>}{remove&&<><p>只移除账户中的《{item.name}》。此操作不可撤销，本机下载和已归档工程不变。</p><button onClick={erase}>确认永久移除此素材</button><button onClick={()=>confirmRemove(false)}>保留此素材</button></>}</>}</fieldset></div></>}
+ {item&&<><button onClick={()=>fetchItem(item)}>下载原文件</button><ToWork key={item.id} h={item} projects={workspace.projects} onCopy={target=>copy(item,target)}/>{item.mime==='text/plain'&&item.bytes<=64000&&<button onClick={()=>fetchItem(item,true)}>带入可编辑提示词</button>}{d.canWrite&&!remove&&<button onClick={()=>confirmRemove(true)}>移除账户文件</button>}{remove&&<><p>只移除账户中的《{item.name}》。此操作不可撤销，本机下载和已归档工程不变。</p><button onClick={erase}>确认永久移除此素材</button><button onClick={()=>confirmRemove(false)}>保留此素材</button></>}</>}</fieldset></div></>}
  <p role="status">{busy?'正在处理所选素材。':status}</p></section>
 }

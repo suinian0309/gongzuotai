@@ -20,11 +20,11 @@ const WebTaskReceipts=lazy(()=>import('./WebTaskReceipts').then(x=>({default:x.W
 const WebAssetVault=lazy(()=>import('./WebAssetVault').then(x=>({default:x.WebAssetVault})))
 const WebProjectVault=lazy(()=>import('./WebProjectVault').then(x=>({default:x.WebProjectVault})))
 const WebAccount=lazy(()=>import('./WebAccountSurface').then(x=>({default:x.WebAccountSurface})))
-type Props={workspace:Workspace;onRestore:(a:import('../ProjectTransfer').ProjectArchive)=>Promise<void>;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
+type Props={onCopyAsset:(w:import('../workspace').Work,target?:import('./webWorkAssets').WorkTarget)=>Promise<void>;workspace:Workspace;onRestore:(a:import('../ProjectTransfer').ProjectArchive)=>Promise<void>;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
 const navbar:WebRoute[]=['home','create','drama','canvas','models','projects','assets','tasks']
 function sessionDemo(){try{return sessionStorage.getItem('kc.web.preview.mode.v1')==='on'}catch{return false}}
 function themeOf(){try{return localStorage.getItem('kc.web.appearance.v1')==='dark'?'dark':'light'}catch{return 'light'}}
-export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenProject,existing}:Props){
+export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProject,onOpenProject,existing}:Props){
  const [route,change]=useState<WebRoute>(()=>readWebRoute(location.hash)),[mobile,menu]=useState(false),[theme,themes]=useState(themeOf),[ann,announcements]=useState(false)
  const [demo,toggle]=useState(sessionDemo),[review,setReview]=useState<RehearsalReview>(),[error,message]=useState(''),[revision,rev]=useState(0)
  const [models,setCatalog]=useState<import('./WebCreatorDesk').WebModel[]>([]),[prefill,refill]=useState<{id:string;text:string}>()
@@ -57,7 +57,7 @@ export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenPro
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}
  {legacy&&route!=='drama'&&<div className="kw-existing">{existing}</div>}
- {route==='assets'&&<Suspense fallback={<p>正在打开私有素材库…</p>}><WebAssetVault onText={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
+ {route==='assets'&&<Suspense fallback={<p>正在打开私有素材库…</p>}><WebAssetVault workspace={workspace} onCopy={onCopyAsset} onText={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='projects'&&<Suspense fallback={<p>正在打开账户工程…</p>}><WebProjectVault workspace={workspace} onRestore={onRestore}/></Suspense>}
  {error&&<p className="kw-alert" role="alert">{error}</p>}
  {review&&<WebReviewDialog value={review} error={error} cancel={()=>{setReview(undefined);message('')}} confirm={confirm}/>}</ErrorBoundary></div>
