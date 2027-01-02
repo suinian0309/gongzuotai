@@ -45,3 +45,7 @@ node studio/tests/sub2api-web-live-fixture.cjs /absolute/private/ready.json
 ```
 
 runner 仅接受精确预定回环端口、上述两域名、owner-only 0600 配置和私有目录。它调用实际 B fixture 的 JWT `/preview`、`/decision`（两个已认证的合成用户明确同意），然后真实 callback → Basic exchange → 既有 BFF me/usage，对比各自余额与 subject、重启本机 SQLite authority、退出隔离及真实 revoke；全部成功才写不含机密的 `done` 标记供 Go fixture 独立 PG SQL 核对余额未变、无新 Key/usage、session 失效。仅 runner/本地 DNS 自测完成不等于联合 Go 案例通过，最终证据以双方执行结果为准。
+
+### 2027-01-02 15:22:51 北京 · 实际双项目本机验收完成
+
+后端专组在家庭主机 WSL 的隔离环境实测：Sub2API `6ebe8ff` 实际 Go/Gin + PostgreSQL（独立临时数据），Studio `d31f68c` 联合 runner 及适配器源码（非 mock issuer）。两端 HTTPS、严格临时 CA 验证、精确 `.test` DNS 进程内回环映射；两个独立合成用户使用实际登录 JWT、实际 OAuth preview/decision 与真实 Basic/PKCE 兑换。Studio 精确读取各自钱包，重开本机 SQLite 权威后有效，分别退出、隔离访问，两次真实 issuer revoke 成功。Node runner 和后端 Go fixture 均退出 0，后端测试时长 25.54s。Go PostgreSQL 后验检查：`sessions=2, revoked=2, active=0, keys=0, usage=0`，两个合成账户余额未改变、会话归属正确。临时凭据、证书和 PG 由后端专组按 fixture 边界清理；未接实际 B/A、未访问生产用户、未请求模型或支付。该联合验收由主控协调与后端专组执行；云端协议回归 22/22 单独通过。公网正式登记、生产宿主凭据保险库/恢复和实际 B 发布仍未完成。
