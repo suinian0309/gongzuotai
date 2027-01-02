@@ -57,13 +57,13 @@ async function pack(out,root=path.resolve(__dirname,'..')){
  if(build.status!==0)throw Error('Offline build failed; no manifest was issued.')
  const index=path.join(pub,'index.html'),html=await fsp.readFile(index,'utf8'),anchor='<div id="root"></div>'
  if(html.split(anchor).length!==2)throw Error('Preview disclosure could not be inserted')
- await fsp.writeFile(index,html.replace(anchor,'<aside role="status" style="padding:8px 16px;background:#f0f1f2;color:#333;text-align:center;font:13px/1.5 system-ui;">离线预览包 · 未连接登录、真实模型、账户存储或支付。</aside>'+anchor),'utf8')
+ await fsp.writeFile(index,html.replace(anchor,'<aside role="status" style="padding:8px 16px;background:#f0f1f2;color:#333;text-align:center;font:13px/1.5 system-ui;">离线预览包 · 未连接登录、真实模型、账户存储或支付。 本机软件功能免费；可选在线模型服务以本站实际授权和计价为准。</aside>'+anchor),'utf8')
  await fsp.mkdir(path.join(out,'contracts'))
  for(const n of CONTRACTS)await fsp.copyFile(path.join(root,'studio',n),path.join(out,'contracts',n),fs.constants.COPYFILE_EXCL)
  await fsp.copyFile(path.join(root,'studio','web-offline-release.cjs'),path.join(out,'launch.cjs'),fs.constants.COPYFILE_EXCL)
  await fsp.writeFile(path.join(out,'start-preview.ps1'),'param([ValidateRange(0,65535)][int]$Port=0)\n$ErrorActionPreference="Stop"\nnode (Join-Path $PSScriptRoot "launch.cjs") serve $Port\nexit $LASTEXITCODE\n',{flag:'wx'})
  await fsp.writeFile(path.join(out,'start-preview.sh'),'#!/usr/bin/env sh\nset -eu\nDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec node "$DIR/launch.cjs" serve "${1:-0}"\n',{flag:'wx',mode:0o755})
- await fsp.writeFile(path.join(out,'README.txt'),'KejiCode Studio Web offline preview / 离线预览包\nNode 24+，不需 npm install。不包含登录/真实生成/结算、桌面安装包或用户数据库。离线只绑定 127.0.0.1。\n先运行 node launch.cjs verify，再运行 node launch.cjs serve，浏览 stdout 的本机 URL；Ctrl+C 停止。0 = 自动选择本机空闲端口，也可指定 1–65535。\nWindows: start-preview.ps1；Linux: sh start-preview.sh。日志不要写入包目录。\n不要把本包暴露到互联网，不要改装成生产服务。manifest 仅完整性核验，不是数字签名。保留旧包，以新目录并行校验后手工切换；不要覆盖用户工作区/数据库。\n',{flag:'wx'})
+ await fsp.writeFile(path.join(out,'README.txt'),'KejiCode Studio Web offline preview / 离线预览包\n本机软件功能免费；在线模型服务为可选项，须另外获得真实站授权，费用以实际站点计价为准。本包未连接这些服务。\nNode 24+，不需 npm install。不包含登录/真实生成/结算、桌面安装包或用户数据库。离线只绑定 127.0.0.1。\n先运行 node launch.cjs verify，再运行 node launch.cjs serve，浏览 stdout 的本机 URL；Ctrl+C 停止。0 = 自动选择本机空闲端口，也可指定 1–65535；日常本机创作建议固定空闲端口（如 18762），浏览器工作区按同源地址+端口隔离，改变端口/浏览器资料不会自动同步。端口占用请另选，不关闭已有服务。\nWindows: start-preview.ps1；Linux: sh start-preview.sh。日志不要写入包目录。\n不要把本包暴露到互联网，不要改装成生产服务。manifest 仅完整性核验，不是数字签名。保留旧包，以新目录并行校验后手工切换；不要覆盖用户工作区/数据库。\n',{flag:'wx'})
  // Revision is rechecked after the build. No live or incomplete output has a valid manifest.
  const after={revision:git(root,'rev-parse','HEAD'),tree:git(root,'rev-parse','HEAD^{tree}')}
  if(JSON.stringify(source)!==JSON.stringify(after)||git(root,'diff','--name-only','HEAD','--'))throw Error('Source changed during packaging')
