@@ -9,6 +9,9 @@ import {computeNodeAlignment,type AlignmentGuide} from './vendor/infinite-canvas
 import {appendCanvasTemplate,canvasTemplates,canvasToPrompt,exportCanvasPng,layoutCanvasDraft,recordCanvasHistory,searchCanvasNodes,stepCanvasHistory,type CanvasHistory,type TemplateId} from './WebCanvasTools'
 import {canvasLicenses} from './vendor/CanvasLicenses'
 import {WebCanvasRunner} from './WebCanvasRunner'
+import type {StudioProject} from '../workflows'
+import type {Work} from '../workspace'
+import type {WorkTarget} from './webWorkAssets'
 import {WebCanvasTemplateLibrary} from './WebCanvasTemplateLibrary'
 import {WebCanvasAccountVault} from './WebCanvasAccountVault'
 import {WebCanvasTaskReviewPanel} from './WebCanvasTaskReviewPanel'
@@ -19,7 +22,7 @@ import './WebCanvasDesk.css'
 
 type Info={kind:'text'|'image';title:string;text:string;image?:string;action?:LocalAction}
 type DraftNode=Node<Info,'studioDraft'>
-type Props={onUsePrompt?:(text:string)=>void;draftPrompt?:string;taskHandoff?:CanvasTaskHandoff;onDismissTaskHandoff?:()=>void}
+type Props={onUsePrompt?:(text:string)=>void;draftPrompt?:string;taskHandoff?:CanvasTaskHandoff;onDismissTaskHandoff?:()=>void;outputProjects?:StudioProject[];onSaveRunWork?:(work:Work,target:WorkTarget)=>Promise<void>;onOpenRunProject?:(id:string)=>boolean}
 const CanvasEditing=createContext<{update:(id:string,patch:Partial<Info>)=>void;disabled:boolean;beginResize:()=>void;usePrompt?:Props['onUsePrompt']}>({update:()=>{},disabled:false,beginResize:()=>{}})
 function CanvasCard({id,data,selected}:NodeProps<DraftNode>){
  const actions=useContext(CanvasEditing)
@@ -45,7 +48,7 @@ function EdgeGuide({g}:{g:AlignmentGuide}){
  const style=g.axis==='x'?{left:g.position,top:g.start,height:g.end-g.start,width:1}:{top:g.position,left:g.start,width:g.end-g.start,height:1}
  return <div className="ks-canvas-guide" style={style}/>
 }
-export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTaskHandoff}:Props){
+export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTaskHandoff,outputProjects,onSaveRunWork,onOpenRunProject}:Props){
  const [title,setTitle]=useState('未命名画布'),[nodes,setNodes]=useState<DraftNode[]>([]),[edges,setEdges]=useState<Edge[]>([])
  const [viewport,setViewport]=useState<CanvasViewport>({x:0,y:0,zoom:1}),[mount,setMount]=useState(0),[dirty,setDirty]=useState(false)
  const [versions,setVersions]=useState<CanvasVersion[]>([]),[ready,setReady]=useState(false),[storageReady,setStorageReady]=useState(false)
@@ -237,7 +240,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
   </div>
   <WebCanvasAccountVault document={current} disabled={disabled} onRestore={restoreAccountCanvas}/>
   <WebCanvasTemplateLibrary document={current} selectedIds={nodes.filter(n=>n.selected).map(n=>n.id)} disabled={disabled} onApply={applyLocalTemplate}/>
-  <WebCanvasRunner document={current} disabled={disabled} onUsePrompt={onUsePrompt}/>
+  <WebCanvasRunner document={current} disabled={disabled} onUsePrompt={onUsePrompt} projects={outputProjects} onSaveRunWork={onSaveRunWork} onOpenRunProject={onOpenRunProject}/>
   <div className="ks-canvas-prompt"><h3>工作流提示词草稿</h3><p>按连接关系整理选中的节点（未选则整理全图），包含文字与依赖关系，不附图片内容、不自动提交。你可以修改后带回创作台。</p><button type="button" disabled={disabled||!nodes.length} onClick={prepareGraphPrompt}>整理工作流提示词</button><textarea aria-label="可编辑工作流提示词" value={graphPrompt} maxLength={32768} rows={5} onChange={e=>setGraphPrompt(e.target.value)} placeholder="先整理画布内容，也可以自行输入…" disabled={disabled}/><button type="button" disabled={disabled||!graphPrompt.trim()||!onUsePrompt} onClick={()=>onUsePrompt?.(graphPrompt)}>将提示词带回创作台</button></div>
   <p className="ks-canvas-history-note">撤销/重做保留最多20步（大图按内存预算缩减），文本连续输入合并为一步；历史仅在当前打开的画布内，不覆盖已保存版本。PNG为可见节点与连接的快照，完整内容使用JSON画布包。</p>
   {notice&&<p role={error?'alert':'status'} className={error?'ks-canvas-error':'ks-canvas-status'}>{notice}</p>}
