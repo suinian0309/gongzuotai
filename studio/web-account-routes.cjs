@@ -2,6 +2,7 @@
 // cookie parsing, no credential storage, no upstream/network client.
 'use strict'
 const PROFILE_PATH='/studio/api/session/profile'
+const {CatalogStatus,parseCatalogRequest,webCatalogRegistration,sameCatalogQuery,checkProviderStatus,readAuthorizedCatalog}=require('./web-catalog-contract.cjs')
 const environment=v=>v==='b-test'||v==='production'
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const ident=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v)
@@ -128,13 +129,21 @@ function bounded(promise,signal){
 function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
  const allowedOrigin=canonicalOrigin(origin,true)
  if(!allowedOrigin)throw Error('Invalid Web account origin')
- const registrations=sites.map(siteOf)
+ const registrations=sites.map(site=>({...siteOf(site),webCatalog:webCatalogRegistration(site.webCatalog,site.clientId)}))
+ if(registrations.some((site,index)=>registrations.some((other,i)=>i<index&&sameSite(site,other))))throw Error('Duplicate Web site registration')
  if(adapter&&(!registrations.length||typeof adapter.resolveSession!=='function'||typeof adapter.readProfile!=='function'||typeof adapter.isSessionCurrent!=='function'))
   throw Error('Web account adapter must be explicitly registered with session and matching site checks')
  if(!positive(timeoutMs)||timeoutMs>30000)throw Error('Invalid Web account timeout')
  return async(req,res)=>{
   if(!requestAllowed(req,allowedOrigin))return send(res,403,envelope('forbidden'))
-  if(req.url!==PROFILE_PATH)return send(res,404,envelope('unavailable'))
+  let catalog
+  if(req.url!==PROFILE_PATH){
+   try{catalog=parseCatalogRequest(req.url)}catch(e){
+    if(e instanceof CatalogStatus)return send(res,e.code,envelope(e.state))
+    return send(res,400,envelope('invalid-request'))
+   }
+   if(!catalog)return send(res,404,envelope('unavailable'))
+  }
   if(req.method!=='GET'){res.setHeader('Allow','GET');return send(res,405,envelope('method-not-allowed'))}
   if(req.headers['transfer-encoding']||req.headers['content-length']&&req.headers['content-length']!=='0')return send(res,400,envelope('bad-request'))
   if(!adapter)return send(res,501,envelope('unavailable'))
@@ -142,6 +151,7 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
   const closed=()=>{if(!res.writableEnded)controller.abort()}
   res.once('close',closed);req.once('aborted',closed)
   const call=fn=>bounded(fn,signal)
+  let catalogEnvironment={}
   try{
    const resolved=await call(()=>adapter.resolveSession(req,{signal}))
    if(!object(resolved))invalid()
@@ -151,12 +161,33 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
    if(resolved.state==='unavailable')return send(res,501,envelope('unavailable'))
    if(resolved.state!=='authenticated')invalid()
    const binding=bindingOf(resolved.binding)
-   if(!registrations.some(s=>sameSite(s,binding)))return send(res,403,envelope('forbidden'))
+   const registration=registrations.find(s=>sameSite(s,binding))
+   if(!registration)return send(res,403,envelope('forbidden'))
    const context={environment:binding.environment}
+   catalogEnvironment=context
    if(binding.expiresAt<=Date.now())return send(res,401,envelope('expired',context))
    // No request URL, cookie, authorization header, or caller-selected target flows
    // to this provider; its trusted session service is the sole lookup authority.
    const frozen=Object.freeze({...binding,scopes:Object.freeze([...binding.scopes]),allowedGroupIds:Object.freeze([...binding.allowedGroupIds])})
+   if(catalog){
+    if(!registration.webCatalog||typeof adapter.readCatalog!=='function')return send(res,501,envelope('unavailable'))
+    const ensureLive=async()=>{
+     if(binding.expiresAt<=Date.now())throw new CatalogStatus(401,'expired')
+     if(await call(()=>adapter.isSessionCurrent(frozen,{signal}))!==true)throw new CatalogStatus(401,'signed-out')
+     if(binding.expiresAt<=Date.now())throw new CatalogStatus(401,'expired')
+    }
+    const read=async request=>{
+     await ensureLive()
+     const q=Object.freeze({...request})
+     const result=await call(()=>adapter.readCatalog(frozen,q,{signal}))
+     if(!object(result)||!sameBinding(binding,bindingOf(result.binding))||!sameCatalogQuery(result.query,q))invalid()
+     checkProviderStatus(result.status)
+     return result.response
+    }
+    const data=await readAuthorizedCatalog({binding,registration:registration.webCatalog,query:catalog,read})
+    await ensureLive()
+    return send(res,200,envelope('ok',{...context,kind:catalog.kind,observedAt:new Date().toISOString(),data}))
+   }
    if(await call(()=>adapter.isSessionCurrent(frozen,{signal}))!==true)return send(res,401,envelope('signed-out',context))
    const result=await call(()=>adapter.readProfile(frozen,{signal}))
    const account=projectProfile(binding,result)
@@ -166,7 +197,8 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
    if(await call(()=>adapter.isSessionCurrent(frozen,{signal}))!==true)return send(res,401,envelope('signed-out',context))
    if(binding.expiresAt<=Date.now())return send(res,401,envelope('expired',context))
    return send(res,200,envelope('signed-in',{...context,fetchedAt:new Date().toISOString(),account}))
-  }catch{
+  }catch(e){
+   if(catalog&&e instanceof CatalogStatus)return send(res,e.code,envelope(e.state,e.code===401?catalogEnvironment:{}))
    return send(res,signal.aborted?503:502,envelope('service-error'))
   }finally{
    clearTimeout(timer);res.off('close',closed);req.off('aborted',closed)
