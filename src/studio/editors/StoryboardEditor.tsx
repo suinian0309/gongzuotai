@@ -2,9 +2,11 @@ import {useEffect,useRef,useState} from 'react'
 import {cloneShot,downloadStoryboard,formatSeconds,loadStoryboardImage,makeSnapshot,maxStoryboardShots,maxStoryboardVersions,moveShot,newShot,newClipRevision,normalizeStoryboard,restoreSnapshot,storyboardCSV,storyboardDocumentFits,storyboardMovements,storyboardShotTypes,totalSeconds,type Shot,type Storyboard} from './storyboard'
 import {storyboardTargets,type StoryboardTarget} from './storyboardTargets'
 import './storyboard.css'
-type Props={projectId:string;document:Record<string,unknown>|undefined;onSave:(document:Record<string,unknown>)=>void;onBatch?:(targets:StoryboardTarget[])=>void;onOpenClip?:(workId:string)=>void}
+import StoryboardDirectorDesk from './StoryboardDirectorDesk'
+import type {DirectorArticle} from './storyboardDirector'
+type Props={articles?:DirectorArticle[];projectId:string;document:Record<string,unknown>|undefined;onSave:(document:Record<string,unknown>)=>void;onBatch?:(targets:StoryboardTarget[])=>void;onOpenClip?:(workId:string)=>void}
 export default function StoryboardEditor(props:Props){return <Editor key={props.projectId} {...props}/>}
-function Editor({document,onSave,onBatch,onOpenClip}:Props){
+function Editor({document,onSave,onBatch,onOpenClip,articles=[]}:Props){
   const [data,setData]=useState(()=>normalizeStoryboard(document))
   const dataRef=useRef(data), alive=useRef(true)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
@@ -25,6 +27,7 @@ function Editor({document,onSave,onBatch,onOpenClip}:Props){
   return <section className="ks-sb" aria-label="视频分镜编辑器">
     <header className="ks-sb-head"><div><span className="ks-sb-eyebrow">VIDEO PRODUCTION / STORYBOARD</span><h3>视频分镜编辑器</h3><p>把脚本拆解成可执行的拍摄顺序，安排景别与运镜，保存可交接的制片清单。</p></div><div className="ks-sb-actions"><button type="button" onClick={()=>exportDoc('csv')}>导出 CSV</button><button type="button" onClick={()=>exportDoc('json')}>导出分镜 JSON</button>{onBatch&&<button type="button" onClick={()=>queueShots(targets)} disabled={!targets.length}>全部有效镜头加入队列 ({targets.length})</button>}</div></header>
     <div className="ks-sb-metrics"><div><small>镜头总数</small><strong>{data.shots.length}<small> 镜</small></strong></div><div><small>计划时长</small><strong>{formatSeconds(totalSeconds(data.shots))}</strong></div><div><small>参考图</small><strong>{data.shots.filter(s=>s.image).length}<small> 张</small></strong></div><div className="ks-sb-save"><span>●</span> 本地自动保存 <small>编辑不产生费用 · 队列另行确认</small></div></div>
+    <StoryboardDirectorDesk doc={data} current={()=>dataRef.current} save={save} select={setSelected} articles={articles}/>
     <div className="ks-sb-grid">
       <aside className="ks-sb-list"><div className="ks-sb-section-head"><h4>镜头列表</h4><button type="button" className="ks-sb-primary" onClick={()=>append()} disabled={data.shots.length>=maxStoryboardShots}>＋ 新镜头</button></div>
         {data.shots.map((s,i)=>{const timestamp=start;start+=s.seconds;return <button className={'ks-sb-shot'+(s.id===selectedShot.id?' is-selected':'')} key={s.id} aria-pressed={s.id===selectedShot.id} type="button" onClick={()=>setSelected(s.id)}><span className="ks-sb-thumb">{s.image?<img src={s.image} alt="镜头参考图"/>:<span>{String(i+1).padStart(2,'0')}</span>}</span><span className="ks-sb-shot-text"><strong>{s.title||'未命名镜头'}</strong><small>{s.type} · {s.movement}</small><small>{formatSeconds(timestamp)} · {s.seconds} 秒</small>{s.clipWorkId&&<small>✓ 已关联视频作品</small>}</span></button>})}

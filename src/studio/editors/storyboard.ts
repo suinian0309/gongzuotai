@@ -5,9 +5,9 @@ export const maxStoryboardDocumentBytes=24*1024*1024
 export const storyboardDocumentFits=(doc:Storyboard)=>new TextEncoder().encode(JSON.stringify(doc)).byteLength<=maxStoryboardDocumentBytes
 export const storyboardShotTypes=['远景','全景','中景','近景','特写','大特写','俯拍','仰拍'] as const
 export const storyboardMovements=['固定','推进','拉远','摇镜','横移','跟拍','升降','环绕','手持'] as const
-export type Shot={id:string;title:string;seconds:number;type:string;movement:string;visual:string;dialogue:string;notes:string;image?:string;clipWorkId?:string;clipRevision?:string}
+export type Shot={id:string;title:string;seconds:number;type:string;movement:string;visual:string;dialogue:string;notes:string;image?:string;clipWorkId?:string;clipRevision?:string;sourceSegment?:string}
 export type Snapshot={id:string;label:string;createdAt:string;shots:Shot[]}
-export type Storyboard={kind:'storyboard';schema:1;shots:Shot[];versions:Snapshot[]}
+export type Storyboard={kind:'storyboard';schema:1;shots:Shot[];versions:Snapshot[];directorScript?:string}
 export const maxStoryboardShots=100
 export const maxStoryboardVersions=6
 const id=()=>globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
@@ -20,7 +20,7 @@ const safeImage=(value:unknown)=>typeof value==='string'&&value.length<=2_800_00
 const record=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{}
 const shotFrom=(raw:unknown):Shot=>{
   const r=record(raw)
-  return {...newShot(),id:validStoryboardPointer(r.id)&&r.id.length<=100?r.id:id(),title:text(r.title,120)||'新镜头',seconds:cleanDuration(r.seconds),type: storyboardShotTypes.find(v=>v===r.type)||'中景',movement:storyboardMovements.find(v=>v===r.movement)||'固定',visual:text(r.visual,4000),dialogue:text(r.dialogue,3000),notes:text(r.notes,2000),image:safeImage(r.image),clipWorkId:validStoryboardPointer(r.clipWorkId)?r.clipWorkId:undefined,clipRevision:validStoryboardPointer(r.clipRevision)?r.clipRevision:undefined}
+  return {...newShot(),...(validStoryboardPointer(r.sourceSegment)?{sourceSegment:r.sourceSegment}:{}),id:validStoryboardPointer(r.id)&&r.id.length<=100?r.id:id(),title:text(r.title,120)||'新镜头',seconds:cleanDuration(r.seconds),type: storyboardShotTypes.find(v=>v===r.type)||'中景',movement:storyboardMovements.find(v=>v===r.movement)||'固定',visual:text(r.visual,4000),dialogue:text(r.dialogue,3000),notes:text(r.notes,2000),image:safeImage(r.image),clipWorkId:validStoryboardPointer(r.clipWorkId)?r.clipWorkId:undefined,clipRevision:validStoryboardPointer(r.clipRevision)?r.clipRevision:undefined}
 }
 const parseShots=(value:unknown)=>{
   const seen=new Set<string>()
@@ -38,14 +38,14 @@ export function normalizeStoryboard(raw:unknown):Storyboard{
     const s=record(v)
     return {id:text(s.id,100)||id(),label:text(s.label,100)||'分镜版本',createdAt:text(s.createdAt,100),shots:parseShots(s.shots)}
   }).filter(v=>v.shots.length)
-  return {kind:'storyboard',schema:1,shots:shots.length?shots:[newShot()],versions}
+  return {kind:'storyboard',schema:1,shots:shots.length?shots:[newShot()],versions,...(typeof r.directorScript==='string'&&r.directorScript?{directorScript:r.directorScript.slice(0,16000)}:{})}
 }
 export function moveShot(shots:Shot[],id:string,direction:-1|1):Shot[]{
   const from=shots.findIndex(s=>s.id===id),to=from+direction
   if(from<0||to<0||to>=shots.length)return shots
   const next=shots.slice();[next[from],next[to]]=[next[to],next[from]];return next
 }
-export const cloneShot=(shot:Shot):Shot=>({...shot,id:id(),clipWorkId:undefined,clipRevision:newClipRevision(),title:(shot.title+' 副本').slice(0,120)})
+export const cloneShot=(shot:Shot):Shot=>({...shot,id:id(),sourceSegment:undefined,clipWorkId:undefined,clipRevision:newClipRevision(),title:(shot.title+' 副本').slice(0,120)})
 export const totalSeconds=(shots:Shot[])=>Number(shots.reduce((sum,s)=>sum+s.seconds,0).toFixed(1))
 export const formatSeconds=(seconds:number)=>{const min=Math.floor(seconds/60), sec=Number((seconds%60).toFixed(1));return String(min).padStart(2,'0')+':'+(sec<10?'0':'')+String(sec)}
 export function makeSnapshot(doc:Storyboard,label:string):Storyboard{
