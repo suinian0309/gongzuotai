@@ -52,7 +52,7 @@ test('fresh signed-off source builds offline package, portable restart fails clo
    const get=p=>fetch(service.url+p,{redirect:'error'}),home=await get('/');assert.equal(home.status,200);assert((await home.text()).includes('离线预览包 · 未连接'))
    const csp=home.headers.get('content-security-policy');assert.match(csp,/connect-src 'self'/);assert(!csp.includes('https:'))
    const health=await (await get('/studio/health')).json();assert.equal(health.mode,'offline-preview');assert.equal(health.productionReady,false);assert.equal(health.provider,false);assert.equal(health.payment,false)
-   for(const p of ['/studio/identity','/studio/api/session/profile','/studio/api/session/catalog/groups','/studio/api/projects','/studio/api/assets','/studio/api/dialogue/status','/studio/api/media-lab/status']){
+   for(const p of ['/studio/identity','/studio/identity/catalog','/studio/api/session/profile','/studio/api/session/catalog/status','/studio/api/session/catalog/groups','/studio/api/projects','/studio/api/assets','/studio/api/dialogue/status','/studio/api/media-lab/status']){
     const r=await get(p);assert.equal(r.status,501,p);assert.match(r.headers.get('cache-control'),/no-store/)
    }
    const canvas=await fetch(service.url+'/studio/api/projects',{headers:{'X-Studio-Project-Family':'canvas'}});assert.equal(canvas.status,501)

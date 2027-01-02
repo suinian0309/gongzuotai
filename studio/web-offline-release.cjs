@@ -82,6 +82,9 @@ function loadRoutes(dir,origin){
  return async(req,res)=>{
   if(await identity(req,res))return true
   const u=req.url
+  // Catalog status/identity are always unavailable in the offline package.
+  // Do not import the credential-bearing provider or catalog authority at all.
+  if(u==='/studio/api/session/catalog/status'||u==='/studio/identity/catalog'||u.startsWith('/studio/identity/catalog/')){res.writeHead(501,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify({version:1,state:'unavailable'}));return true}
   if(u==='/studio/api/projects'||u.startsWith('/studio/api/projects/')){await projects(req,res);return true}
   if(u==='/studio/api/assets'||u.startsWith('/studio/api/assets/')){await assets(req,res);return true}
   if(u.startsWith('/studio/api/session/')){await account(req,res);return true}
