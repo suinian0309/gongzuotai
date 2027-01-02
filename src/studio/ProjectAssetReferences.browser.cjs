@@ -29,7 +29,7 @@ async function click(text,scope=document){(await act(()=>[...scope.querySelector
 function selectFile(content){const input=document.querySelector('.project-transfer input[type=file]'),dt=new DataTransfer();dt.items.add(new File([content],'sample.studio.json',{type:'application/json'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))}
 async function exercise(){
  const details=await act(()=>document.querySelector('.ks-stage-assets'));details.querySelector('summary').click()
- const select=details.querySelector('select');if(!select.textContent.includes(a.title))throw Error('source label missing')
+ const select=await act(()=>details.querySelector('select'));if(!select.textContent.includes(a.title))throw Error('source label missing')
  select.value=asset.id;select.dispatchEvent(new Event('change',{bubbles:true}));await click('关联选中素材',details)
  await act(()=>details.textContent.includes('未复制、未调用模型'))
  if(observed.works.length!==1||observed.projects[1].stages[0].workIds[0]!==asset.id)throw Error('asset sharing missing')

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {assetDeletionImpact,assetReferenceProblem,assetUsages,changeStageAssetReference as change,projectDeletionMessage,workBelongsToProject,workOrigin} from './ProjectAssetReferences'
+import {assetDeletionImpact,assetReferenceProblem,assetUsages,displayAssetUsageIndex,changeStageAssetReference as change,projectDeletionMessage,workBelongsToProject,workOrigin} from './ProjectAssetReferences'
 import {applyProjectArchive,exportProjectArchive,readProjectArchive,undoProjectImport} from './ProjectTransfer'
 import {emptyWorkspace,type Work} from './workspace'
 import {createStudioProject,updateProjectStage,type StudioProject} from './workflows'
@@ -76,5 +76,16 @@ describe('cross-project material references',()=>{
   expect(assetDeletionImpact(withoutProjects,asset.id).blocked).toBe(false)
   const queue={...withoutProjects,batchQueue:[{id:'q',kind:'image' as const,model:'local-fixture',prompt:'',status:'queued' as const,createdAt:2,updatedAt:2,attempt:0,referenceWorkId:asset.id}]}
   expect(assetDeletionImpact(queue,asset.id).activeQueue).toBe(true)
+ })
+ it('caches UI counts only; deletion checks fresh references even for a reused array identity',()=>{
+  const {ws,b,stage,asset}=fixtures()
+  const first=displayAssetUsageIndex(ws.projects)
+  expect(first.get(asset.id)).toHaveLength(1);expect(displayAssetUsageIndex(ws.projects)).toBe(first)
+  // Deliberately violate the UI's immutable-state convention to test the destructive guard.
+  ws.projects[1]=updateProjectStage(b,stage,{workIds:[asset.id]})
+  expect(displayAssetUsageIndex(ws.projects).get(asset.id)).toHaveLength(1)
+  expect(assetDeletionImpact(ws,asset.id).usages).toHaveLength(2)
+  expect(assetDeletionImpact(ws,asset.id).blocked).toBe(true)
+  expect(displayAssetUsageIndex([...ws.projects]).get(asset.id)).toHaveLength(2)
  })
 })
