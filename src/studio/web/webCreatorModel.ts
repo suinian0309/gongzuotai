@@ -1,19 +1,23 @@
 // Model grouping follows the original repository's MIT GroupedModelPicker:
 // one vendor/group -> models. This adapter does not reuse backend settings
 // or fetch/widen authorization; only the supplied, projected catalog is used.
+import {selectedLocalReferences,type WebReferenceAsset,type WebLocalReference} from './webPromptTools'
+export type {WebReferenceAsset,WebLocalReference} from './webPromptTools'
 export type WebModel={
  id:string;label:string;vendor:string;kind:'image'|'video'|'text';description?:string
  ratios:string[];durations:number[];resolutions:string[];capability?:string[]
  billing?:{basis:'item'|'second';amount:number;unit:string}
  evidence:'demo'|'gateway';invokable:boolean
 }
-export type WebOrderDraft={modelId:string;prompt:string;ratio?:string;seconds?:number;resolution?:string}
+export type WebOrderDraft={modelId:string;prompt:string;ratio?:string;seconds?:number;resolution?:string;localReferences?:WebLocalReference[]}
+export type WebCreatorRoute='tasks'|'assets'|'projects'|'drama'|'reference'|'status'
 export type WebCreatorDeskProps={
  mode:'create'|'models';catalog:readonly WebModel[]
  onReview:(draft:WebOrderDraft)=>void
- onNavigate:(route:'tasks'|'assets'|'projects')=>void
+ onNavigate:(route:WebCreatorRoute)=>void
  onModeChange?:(mode:'create'|'models')=>void
  prefill?:{id:string;text:string}
+ assets?:readonly WebReferenceAsset[]
 }
 export type CreatorKind=WebModel['kind']
 export type ModelFilter={query:string;kind:'all'|CreatorKind;vendor:string;favoritesOnly:boolean;availableOnly:boolean;sort:'catalog'|'name'|'vendor'|'authorized'}
@@ -61,15 +65,17 @@ export type CreatorOptions={ratio:string;seconds:string;resolution:string}
 export function initialCreatorOptions(model:WebModel):CreatorOptions{
  return {ratio:model.ratios[0]||'',seconds:model.durations.length?String(model.durations[0]):'',resolution:model.resolutions[0]||''}
 }
-export function buildWebOrderDraft(model:WebModel|undefined,prompt:string,opts:CreatorOptions):WebOrderDraft{
+export function buildWebOrderDraft(model:WebModel|undefined,prompt:string,opts:CreatorOptions,references:readonly WebLocalReference[]=[],assets:readonly WebReferenceAsset[]=[]):WebOrderDraft{
  if(!model)throw Error('请选择模型')
  if(!model.invokable)throw Error('该模型尚未获得可调用权限')
  const text=prompt.trim();if(!text||text.length>16000)throw Error('请输入 1–16000 字的创作提示词')
+ if(model.evidence==='demo'&&text.length>2000)throw Error('本机演示最多 2000 字，长稿已保留；请手动缩短演示输入。')
  if(model.ratios.length&&!model.ratios.includes(opts.ratio))throw Error('请选择当前模型支持的画面比例')
  if(model.resolutions.length&&!model.resolutions.includes(opts.resolution))throw Error('请选择当前模型支持的分辨率')
  const seconds=Number(opts.seconds)
  if(model.durations.length&&(!opts.seconds||!model.durations.includes(seconds)))throw Error('请选择当前模型支持的时长')
- return {modelId:model.id,prompt:text,...(model.ratios.length?{ratio:opts.ratio}:{}),...(model.durations.length?{seconds}:{}),...(model.resolutions.length?{resolution:opts.resolution}:{})}
+ const localReferences=selectedLocalReferences(text,references,assets)
+ return {modelId:model.id,prompt:text,...(localReferences.length?{localReferences}:{}),...(model.ratios.length?{ratio:opts.ratio}:{}),...(model.durations.length?{seconds}:{}),...(model.resolutions.length?{resolution:opts.resolution}:{})}
 }
 function number(n:number){return Number(n.toPrecision(10)).toLocaleString('en-US',{maximumSignificantDigits:10,useGrouping:false})}
 export function modelPrice(model:WebModel):string|undefined{

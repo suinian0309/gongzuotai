@@ -1,7 +1,9 @@
-import {useEffect,useMemo,useState} from 'react'
-import {ArrowRight,CheckCircle,FilmStrip,FolderOpen,Images,ListBullets,MagnifyingGlass,Plus,SquaresFour,Star,TextT,ClockCounterClockwise,Stack} from '@phosphor-icons/react'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {ArrowRight,CheckCircle,FilmStrip,FolderOpen,Images,ListBullets,MagnifyingGlass,Plus,SquaresFour,Star,TextT,ClockCounterClockwise,Stack,Monitor} from '@phosphor-icons/react'
 import {buildWebOrderDraft,estimateModelPrice,filterWebModels,groupWebModels,initialCreatorOptions,kindNames,modelPrice,projectWebCatalog,validCreatorPrefill,type CreatorKind,type CreatorOptions,type ModelFilter,type WebCreatorDeskProps,type WebModel} from './webCreatorModel'
-export type {WebModel,WebOrderDraft,WebCreatorDeskProps} from './webCreatorModel'
+export type {WebModel,WebOrderDraft,WebCreatorDeskProps,WebCreatorRoute,WebLocalReference,WebReferenceAsset} from './webCreatorModel'
+import WebPromptToolbar from './WebPromptToolbar'
+import type {WebLocalReference} from './webPromptTools'
 export {createDemoWebCatalog} from './webCreatorModel'
 import './webCreatorDesk.css'
 
@@ -19,13 +21,14 @@ function Badge({model}:{model:WebModel}){
  return <span className={'kc-wc-status'+(model.invokable&&model.evidence==='gateway'?' is-live':'')}>{model.evidence==='demo'?(model.invokable?'本机演示':'演示 · 未授权'):model.invokable?'目录已授权':'仅可浏览'}</span>
 }
 const capLabel=(m:WebModel)=>m.capability?.length?m.capability.join(' · '):'未提供能力说明'
-export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeChange,prefill}:WebCreatorDeskProps){
+export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeChange,prefill,assets=[]}:WebCreatorDeskProps){
  const models=useMemo(()=>projectWebCatalog(catalog),[catalog])
  const [tab,setTab]=useState(mode)
  useEffect(()=>setTab(mode),[mode])
  const setMode=(view:'create'|'models')=>{setTab(view);onModeChange?.(view)}
  const [kind,setKind]=useState<CreatorKind>('image'),[vendor,setVendor]=useState(''),[selected,setSelected]=useState('')
  const [prompt,setPrompt]=useState(''),[opts,setOptions]=useState<CreatorOptions>(emptyOptions),[notice,setNotice]=useState('')
+ const promptEditor=useRef<HTMLTextAreaElement>(null),[references,setReferences]=useState<WebLocalReference[]>([])
  const [pendingPrefill,setPendingPrefill]=useState<{id:string;text:string}>(),[prefillNotice,setPrefillNotice]=useState('')
  useEffect(()=>{
   if(!prefill||handledPrefillIds.has(prefill.id))return
@@ -33,7 +36,7 @@ export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeC
   handledPrefillIds.add(prefill.id)
   setTab('create');onModeChange?.('create');setPendingPrefill(undefined)
   if(!validCreatorPrefill(prefill)){setPrefillNotice('外部草稿为空、过长或标识无效；当前提示词未改变。');return}
-  if(!prompt.trim()){setPrompt(prefill.text);setPrefillNotice('外部草稿已载入可编辑提示词，未请求报价或生成。');return}
+  if(!prompt.trim()){setPrompt(prefill.text);setReferences([]);setPrefillNotice('外部草稿已载入可编辑提示词，未请求报价或生成。');return}
   if(prompt===prefill.text){setPrefillNotice('外部草稿与当前提示词一致。');return}
   setPendingPrefill({...prefill});setPrefillNotice('已有提示词。请明确选择替换或保留，当前内容未被覆盖。')
  },[prefill?.id,prefill?.text,prompt,onModeChange])
@@ -51,11 +54,11 @@ export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeC
  const toggleCompared=(id:string)=>setCompared(old=>old.includes(id)?old.filter(x=>x!==id):old.length<3?[...old,id]:old)
  const chooseKind=(k:CreatorKind)=>{if(k===kind)return;setKind(k);setVendor('');setSelected('');setOptions(emptyOptions);setNotice('')}
  const chooseModel=(model:WebModel)=>{setKind(model.kind);setVendor(model.vendor);setSelected(model.id);setOptions(initialCreatorOptions(model));setNotice('');setMode('create')}
- const newDraft=()=>{if(prompt.trim()&&!window.confirm('清空当前未确认的提示词并新建本机草稿？'))return;setPrompt('');setPendingPrefill(undefined);setPrefillNotice('');setSelected('');setVendor('');setOptions(emptyOptions);setNotice('');setMode('create')}
+ const newDraft=()=>{if(prompt.trim()&&!window.confirm('清空当前未确认的提示词并新建本机草稿？'))return;setPrompt('');setReferences([]);setPendingPrefill(undefined);setPrefillNotice('');setSelected('');setVendor('');setOptions(emptyOptions);setNotice('');setMode('create')}
  let draftError=''
- try{buildWebOrderDraft(chosen,prompt,opts)}catch(e){draftError=e instanceof Error?e.message:'草稿无效'}
+ try{buildWebOrderDraft(chosen,prompt,opts,references,assets)}catch(e){draftError=e instanceof Error?e.message:'草稿无效'}
  if(pendingPrefill)draftError='请先选择保留或替换外部草稿'
- const review=()=>{try{if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
+ const review=()=>{try{if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts,references,assets));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
  const patchOpt=(k:keyof CreatorOptions,v:string)=>{setOptions(old=>({...old,[k]:v}));setNotice('')}
  const demoCount=models.filter(m=>m.evidence==='demo').length
  return <section className="kc-wc" aria-label="Web 创作工作台">
@@ -72,7 +75,7 @@ export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeC
   </aside>
   <main className="kc-wc-content">
    {tab==='create'?<>
-    <header className="kc-wc-title"><div><small>CREATIVE STUDIO</small><h2>让创意进入工作流</h2><p>挑选类型与模型，再确认提示词、规格和计费。</p></div><button type="button" className="kc-wc-secondary" onClick={()=>setMode('models')}>浏览模型广场 <ArrowRight size={17}/></button></header>
+    <header className="kc-wc-title"><div><small>CREATIVE STUDIO</small><h2>让创意进入工作流</h2><p>挑选类型与模型，再确认提示词、规格和计费。</p></div><div className="kc-wc-shortcuts"><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('drama')}><FilmStrip size={16}/>拍片工作台</button><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('reference')}><Images size={16}/>本机参考片段</button><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('status')}><Monitor size={16}/>窗口状态</button><button type="button" className="kc-wc-secondary" onClick={()=>setMode('models')}>模型广场 <ArrowRight size={16}/></button></div></header>
     <div className="kc-wc-create-grid">
      <section className="kc-wc-sheet">
       <div className="kc-wc-kind-tabs" aria-label="创作类型">{kinds.map(k=>{const I=kindIcon[k];return <button key={k} type="button" aria-pressed={kind===k} onClick={()=>chooseKind(k)}><I size={19}/>{kindNames[k]}创作</button>})}</div>
@@ -82,8 +85,10 @@ export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeC
       {chosen?<div className="kc-wc-selected"><b>{chosen.label}</b><Badge model={chosen}/><p>{chosen.description||'目录没有提供模型简介。'}</p><small>{capLabel(chosen)}</small></div>:<p className="kc-wc-empty-note">{groups.length?'先选择厂商和模型。':'目录没有此类型的模型，当前不可创建此类任务。'}</p>}
       <div className="kc-wc-step"><span>02</span><div><h3>描述你的创意</h3><small>提示词会进入待确认草稿，不会立刻生成。</small></div></div>
       {prefillNotice&&<p className="kc-wc-prefill-note" role="status">{prefillNotice}</p>}
-      {pendingPrefill&&<section className="kc-wc-prefill" aria-label="外部提示词冲突"><h4>是否替换当前提示词？</h4><p>来自其他工坊的可编辑草稿。选择之前，这里的已有内容不会改变。</p><pre aria-label="传入提示词预览">{pendingPrefill.text}</pre><div><button type="button" className="kc-wc-primary" onClick={()=>{setPrompt(pendingPrefill.text);setPendingPrefill(undefined);setPrefillNotice('已替换为外部草稿，仍可继续编辑；未发送请求。')}}>替换当前提示词</button><button type="button" className="kc-wc-secondary" onClick={()=>{setPendingPrefill(undefined);setPrefillNotice('已保留当前提示词，外部草稿没有覆盖。')}}>保留当前提示词</button></div></section>}
-      <label className="kc-wc-prompt"><span>创作提示词</span><textarea aria-label="创作提示词" rows={4} value={prompt} maxLength={16000} placeholder={kind==='video'?'例如：清晨的工业厂房，镜头平稳向前，冷色调；保持主体一致。':kind==='image'?'例如：一张简约的科技产品形象海报，干净背景与专业光线。':'例如：为新产品写一份清楚的分段提纲。'} onChange={e=>{setPrompt(e.target.value);setNotice('')}}/><small>{prompt.length} / 16000</small></label>
+      {pendingPrefill&&<section className="kc-wc-prefill" aria-label="外部提示词冲突"><h4>是否替换当前提示词？</h4><p>来自其他工坊的可编辑草稿。选择之前，这里的已有内容不会改变。</p><pre aria-label="传入提示词预览">{pendingPrefill.text}</pre><div><button type="button" className="kc-wc-primary" onClick={()=>{setPrompt(pendingPrefill.text);setReferences([]);setPendingPrefill(undefined);setPrefillNotice('已替换为外部草稿，仍可继续编辑；未发送请求。')}}>替换当前提示词</button><button type="button" className="kc-wc-secondary" onClick={()=>{setPendingPrefill(undefined);setPrefillNotice('已保留当前提示词，外部草稿没有覆盖。')}}>保留当前提示词</button></div></section>}
+      <label className="kc-wc-prompt"><span>创作提示词</span><textarea ref={promptEditor} aria-label="创作提示词" rows={4} value={prompt} maxLength={16000} placeholder={kind==='video'?'例如：清晨的工业厂房，镜头平稳向前，冷色调；保持主体一致。':kind==='image'?'例如：一张简约的科技产品形象海报，干净背景与专业光线。':'例如：为新产品写一份清楚的分段提纲。'} onChange={e=>{setPrompt(e.target.value);setNotice('')}}/><small>{prompt.length} / 16000</small></label>
+      <WebPromptToolbar prompt={prompt} onPrompt={text=>{setPrompt(text);setNotice('')}} assets={assets} references={references} onReferences={setReferences} editor={promptEditor} onAssets={()=>onNavigate('assets')} preferredTemplate={kind==='video'?'video':kind==='text'?'writing':'visual'}/>
+      {chosen?.evidence==='demo'&&<p className="kc-wc-empty-note">本机生成流程演示最多 2000 字；长稿仍可完整编辑并保留，不会截断。</p>}
       <div className="kc-wc-step"><span>03</span><div><h3>确认输出规格</h3><small>仅列出该模型当前目录明示的规格，不创造缺失参数。</small></div></div>
       {chosen?<div className="kc-wc-parameters">
        {chosen.ratios.length>0&&<label>画面比例<select aria-label="画面比例" value={chosen.ratios.includes(opts.ratio)?opts.ratio:''} onChange={e=>patchOpt('ratio',e.target.value)}><option value="">请选择</option>{chosen.ratios.map(r=><option key={r}>{r}</option>)}</select></label>}
