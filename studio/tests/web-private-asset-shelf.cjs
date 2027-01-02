@@ -1,10 +1,10 @@
 'use strict'
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto'),{spawnSync}=require('node:child_process')
 const video='纯色静音.mp4',textName='自有脚本-07.txt'
-function seed({store,b,dir,pixel}){
+function seed({store,b,dir,pixel,study=false}){
  for(let n=1;n<=7;n++){const name='自有脚本-'+String(n).padStart(2,'0')+'.txt';store.save(b,randomUUID(),name,'text/plain',Buffer.from(n===7?'合成脚本：'+('纸'.repeat(2600)):'纸 '+n))}
  store.save(b,randomUUID(),'自有像素.png','image/png',pixel())
- const file=path.join(dir,'owned-solid.mp4'),ff=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=teal:s=160x90:r=12','-t','1','-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-movflags','+faststart',file],{windowsHide:true});assert.equal(ff.status,0,'create owned silent clip');store.save(b,randomUUID(),video,'video/mp4',fs.readFileSync(file))
+ const file=path.join(dir,'owned-solid.mp4'),ff=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=teal:s=160x90:r=12','-t',study?'6':'1','-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-movflags','+faststart',file],{windowsHide:true});assert.equal(ff.status,0,'create owned silent clip');store.save(b,randomUUID(),video,'video/mp4',fs.readFileSync(file))
 }
 async function exercise({js,t,click,input,select,width,shot,widthCheck,vault,until,target}){
  const root='.kw-private-shelf',get=()=>vault.binaryReads.length,prior=get()

@@ -4,14 +4,14 @@ const {createWebAssetRoutes}=require('../web-asset-routes.cjs'),{createAssetStor
 // Draw a single original solid pixel. No downloaded image or media fixture.
 function pixel(){const chunk=(t,data)=>{const tag=Buffer.from(t),len=Buffer.alloc(4),sum=Buffer.alloc(4);len.writeUInt32BE(data.length);let crc=-1;for(const b of Buffer.concat([tag,data])){crc^=b;for(let k=0;k<8;k++)crc=crc>>>1^(crc&1?0xedb88320:0)}sum.writeUInt32BE((crc^-1)>>>0);return Buffer.concat([len,tag,data,sum])};const h=Buffer.alloc(13);h.writeUInt32BE(1,0);h.writeUInt32BE(1,4);h[8]=8;h[9]=6;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',h),chunk('IDAT',z.deflateSync(Buffer.from([0,90,170,190,255]))),chunk('IEND',Buffer.alloc(0))])}
 const title='自制素材样本.txt',art='studio-owned-pixel.png',brief='一张浅蓝的纸片在书桌上展开。'
-function create(origin,dir,shelf=false){
+function create(origin,dir,shelf=false,study=false){
  const store=createAssetStore({filename:path.join(dir,'synthetic-assets.db'),...(shelf?{maxFiles:9}:{})});let g=1;const expiresAt=Date.now()+900000
  const site={environment:'b-test',region:'fixture',tenantId:'studio',issuer:'https://fixture.invalid',clientId:'fixture-web',webAssets:{registered:true}}
  const binding=()=>({...site,subject:'u_1',sessionRef:'test-'+g,generation:String(g),expiresAt,scopes:['profile']})
  fs.writeFileSync(path.join(dir,title),brief);fs.writeFileSync(path.join(dir,art),pixel())
- if(shelf)require('./web-private-asset-shelf.cjs').seed({store,b:binding(),dir,pixel});return {dir,binaryReads:[],mutations:[],close:()=>store.close(),newSession:()=>g++,routes:createWebAssetRoutes({origin,sites:[site],store,adapter:{resolveSession:async()=>({state:'authenticated',binding:binding()}),isSessionCurrent:async b=>b.generation===String(g),authorizeAssets:async b=>({binding:b,read:true,write:true})}})}
+ if(shelf)require('./web-private-asset-shelf.cjs').seed({store,b:binding(),dir,pixel,study});return {dir,binaryReads:[],mutations:[],close:()=>store.close(),newSession:()=>g++,routes:createWebAssetRoutes({origin,sites:[site],store,adapter:{resolveSession:async()=>({state:'authenticated',binding:binding()}),isSessionCurrent:async b=>b.generation===String(g),authorizeAssets:async b=>({binding:b,read:true,write:true})}})}
 }
-async function exercise(args){const {js,t,click,input,select,page,shot,widthCheck,width,vault,until,target,out,exchange,reload}=args;if(args.shelf)return require('./web-private-asset-shelf.cjs').exercise(args)
+async function exercise(args){const {js,t,click,input,select,page,shot,widthCheck,width,vault,until,target,out,exchange,reload}=args;if(args.study)return require('./web-private-clip-study.cjs').exercise(args);if(args.shelf)return require('./web-private-asset-shelf.cjs').exercise(args)
  await t('我的私有素材');await click('读取我的私有素材');await t('已读取本人素材目录')
  const choose=async name=>{const id=await until(()=>js('Array.from(document.querySelector("[aria-label=选择账户素材]").options).find(e=>e.text.includes('+JSON.stringify(name)+'))?.value'),name);await select('选择账户素材',id)}
  if(width===1280){
