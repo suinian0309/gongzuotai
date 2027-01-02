@@ -7,3 +7,12 @@
 .kw-site .kw-auth-catalog p{margin:0}
 .kw-site .kw-auth-catalog output strong{font-variant-numeric:tabular-nums}
 .kw-site .kw-auth-catalog :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.kw-site .kw-auth-catalog .kw-catalog-access{display:grid;align-items:start;gap:.55rem;padding:.8rem;border:1px solid var(--kw-line,#ccd1d7);border-radius:10px;min-width:0}
+.kw-site .kw-catalog-access-title,.kw-site .kw-catalog-access-actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;min-width:0}
+.kw-site .kw-catalog-access-title{justify-content:space-between}
+.kw-site .kw-catalog-access-title span{font-size:.78rem;padding:.18rem .5rem;border:1px solid currentColor;border-radius:99px}
+.kw-site .kw-catalog-access[data-access-state="granted"] .kw-catalog-access-title span{color:#247451}
+.kw-site.kw-dark .kw-catalog-access[data-access-state="granted"] .kw-catalog-access-title span{color:#78cda4}
+.kw-site .kw-catalog-access p,.kw-site .kw-catalog-access small{overflow-wrap:anywhere;line-height:1.6;margin:0}
+.kw-site .kw-catalog-access a{display:inline-flex;align-items:center;min-height:44px;padding:0 .65rem;border:1px solid currentColor;border-radius:8px;color:inherit;font-size:.9rem;font-weight:600;text-decoration:none;max-width:100%}
+.kw-site .kw-catalog-access a:hover{text-decoration:underline}

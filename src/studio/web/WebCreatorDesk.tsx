@@ -92,6 +92,11 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
  if(pendingPrefill)draftError='请先选择保留或替换外部草稿'
  const review=()=>{try{if(authorizedCatalog)throw Error('正式创建仍未开放；本机核对不授权提交。');if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts,references,assets,roleSlots.map(roleSummary)));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
  const patchOpt=(k:keyof CreatorOptions,v:string)=>{setOptions(old=>({...old,[k]:v}));setNotice('')}
+ const catalogEmpty=site.availableGroups===undefined
+  ?{title:'尚未读取获准目录',detail:'先核对独立目录授权，再按需读取自己的原组；不会自动向模型发请求。'}
+  :site.availableGroups===0?{title:'没有获准的可见分组',detail:'独立只读授权已核对，但本站没有返回当前账户可见的原组范围。'}
+  :site.loadedGroups===0?{title:'请选择获准原组',detail:'已有授权分组尚未逐个读取。未选中的分组不会自动请求。'}
+  :{title:'已读原组没有可见模型',detail:'请检查分组范围，或在需要时重新读取授权目录。'}
  const demoCount=models.filter(m=>m.evidence==='demo').length
  return <section className="kc-wc" aria-label="Web 创作工作台">
   <aside className="kc-wc-rail" aria-label="创作导航">
@@ -111,10 +116,10 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
     <div className="kc-wc-create-grid">
      <section className="kc-wc-sheet">
       {!authorizedCatalog&&<div className="kc-wc-kind-tabs" aria-label="创作类型">{kinds.map(k=>{const I=kindIcon[k];return <button key={k} type="button" aria-pressed={kind===k} onClick={()=>chooseKind(k)}><I size={19}/>{kindNames[k]}创作</button>})}</div>}
-      <div className="kc-wc-step"><span>01</span><div><h3>确定创作模型</h3><small>按厂商分层选择，权限来自当前目录。</small></div></div>
+      <div className="kc-wc-step"><span>01</span><div><h3>确定创作模型</h3><small>{authorizedCatalog?'仅在独立授权后读取原组模型；不是生成权限。':'按厂商分层选择，权限来自当前目录。'}</small></div></div>
       {authorizedCatalog?site.controls:<div className="kc-wc-fields kc-wc-pickers"><label>厂商 / 系列<select aria-label="创作厂商" value={groups.some(g=>g.vendor===vendor)?vendor:''} onChange={e=>{setVendor(e.target.value);setSelected('');setOptions(emptyOptions);setNotice('')}}><option value="">选择厂商</option>{groups.map(g=><option key={g.vendor} value={g.vendor}>{g.vendor}（{g.models.length}）</option>)}</select></label>
        <label>模型<select aria-label="创作模型" value={chosen?.id||''} disabled={!candidates.length} onChange={e=>{const m=candidates.find(v=>v.id===e.target.value);if(m)chooseModel(m);else{setSelected('');setOptions(emptyOptions)}}}><option value="">选择模型</option>{candidates.map(m=><option key={m.id} value={m.id}>{m.label}{!m.invokable?' · 未授权':''}</option>)}</select></label></div>}
-      {chosen?<div className="kc-wc-selected"><b>{chosen.label}</b><Badge model={chosen}/><p>{chosen.description||'目录没有提供模型简介。'}</p><small>{capLabel(chosen)}</small><WebModelSpecifications model={{...chosen,observedQuote:undefined}}/></div>:<p className="kc-wc-empty-note">{authorizedCatalog?'请选择获准分组及具体模型，已核对的规格才会进入创作。':groups.length?'先选择厂商和模型。':'目录没有此类型的模型，当前不可创建此类任务。'}</p>}
+      {chosen?<div className="kc-wc-selected"><b>{chosen.label}</b><Badge model={chosen}/><p>{chosen.description||'目录没有提供模型简介。'}</p><small>{capLabel(chosen)}</small><WebModelSpecifications model={{...chosen,observedQuote:undefined}}/></div>:<p className="kc-wc-empty-note">{authorizedCatalog?'请先核对独立目录授权，再选择获准原组和具体模型。已核对规格仅用于本机草稿及只读报价。':groups.length?'先选择厂商和模型。':'目录没有此类型的模型，当前不可创建此类任务。'}</p>}
       <div className="kc-wc-step"><span>02</span><div><h3>描述你的创意</h3><small>提示词会进入待确认草稿，不会立刻生成。</small></div></div>
       {prefillNotice&&<p className="kc-wc-prefill-note" role="status">{prefillNotice}</p>}
       {pendingPrefill&&<section className="kc-wc-prefill" aria-label="外部提示词冲突"><h4>是否替换当前提示词？</h4><p>来自其他工坊的可编辑草稿。选择之前，这里的已有内容不会改变。</p><pre aria-label="传入提示词预览">{pendingPrefill.text}</pre><div><button type="button" className="kc-wc-primary" onClick={()=>{setPrompt(pendingPrefill.text);setReferences([]);setPendingPrefill(undefined);setPrefillNotice('已替换为外部草稿，仍可继续编辑；未发送请求。')}}>替换当前提示词</button><button type="button" className="kc-wc-secondary" onClick={()=>{setPendingPrefill(undefined);setPrefillNotice('已保留当前提示词，外部草稿没有覆盖。')}}>保留当前提示词</button></div></section>}
@@ -156,7 +161,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
     </div>
     <div className="kc-wc-count"><b>{visible.length} 个模型</b><span>{demoCount>0?models.length+' 个目录条目（含 '+demoCount+' 个本机演示）':models.length+' 个本会话已读模型条目'}</span></div>
     {<p className="kc-wc-disclaimer">{demoCount?'演示项为本机示例，不代表真实模型可用性或站点价格。':'不同分组同名模型分别核对；未读取的输入能力、厂商、报价留空。报价仅本次会话的指定规格快照，需重新查价才能确认。'} 目录未提供有效近12小时性能样本，不生成虚构数字。</p>}
-    {!visible.length?<div className="kc-wc-no-models"><Stack size={34}/><h3>{models.length?'没有匹配的模型':'尚未获得模型目录'}</h3><p>{models.length?'调整搜索词、类型和收藏筛选后重试。':'请由可信站点接入授权目录。此页面不会自行发出网络请求。'}</p>{models.length>0&&<button type="button" className="kc-wc-secondary" onClick={()=>{setFilters(defaultFilters);setMarketPage(0)}}>清除筛选</button>}</div>:<div className={'kc-wc-model-grid'+(layout==='list'?' is-list':'')}>
+    {!visible.length?<div className="kc-wc-no-models"><Stack size={34}/><h3>{models.length?'没有匹配的模型':authorizedCatalog?catalogEmpty.title:'尚未获得模型目录'}</h3><p>{models.length?'调整搜索词、类型和收藏筛选后重试。':authorizedCatalog?catalogEmpty.detail:'等待本机演示目录。'}</p>{models.length>0&&<button type="button" className="kc-wc-secondary" onClick={()=>{setFilters(defaultFilters);setMarketPage(0)}}>清除筛选</button>}</div>:<div className={'kc-wc-model-grid'+(layout==='list'?' is-list':'')}>
      {pageRows.map(m=>{const I=kindIcon[m.kind],fav=favorites.has(m.id),compare=compared.includes(m.id);return <article key={m.id} className="kc-wc-model-card" aria-label={m.label+' · '+m.vendor} data-model-row-id={m.id}>
       <div className="kc-wc-model-top"><div className={'kc-wc-model-icon kind-'+m.kind}><I size={25}/></div><Badge model={m}/><button type="button" className="kc-wc-star" aria-label={(fav?'取消收藏 ':'收藏 ')+m.label+(m.groupId?' · '+m.vendor:'')} aria-pressed={fav} onClick={()=>toggleFavorite(m.id)}><Star size={21} weight={fav?'fill':'regular'}/></button></div>
       <div className="kc-wc-model-heading"><h3>{m.label}</h3><small>{m.vendor} · {kindNames[m.kind]}创作</small></div>

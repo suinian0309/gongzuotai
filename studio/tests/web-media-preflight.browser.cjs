@@ -25,6 +25,9 @@ function fixture(origin){
 }
 async function until(f,label){const start=Date.now();while(Date.now()-start<15000){try{const v=await f();if(v)return v}catch{}await wait(50)}throw Error('Timeout: '+label)}
 const server=http.createServer((q,r)=>{if(q.method!=='GET'){writes.push(q.method);r.writeHead(405);return r.end()}const u=new URL(q.url,'http://127.0.0.1')
+ if(u.pathname==='/studio/api/session/catalog/status'){
+  reads.push({kind:'status'});return r.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({version:1,environment:'b-test',...(active?{state:'granted',expiresAt:binding.expiresAt}:{state:'signed-out'})}))
+ }
  if(u.pathname.startsWith('/studio/api/session/'))return void routes(q,r)
  const p=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));if(!p.startsWith(root+path.sep)||!fs.existsSync(p)){r.writeHead(404);return r.end()}r.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'})[path.extname(p)]||'application/octet-stream');fs.createReadStream(p).pipe(r)})
 function cdp(url){return new Promise((resolve,reject)=>{const ws=new WebSocket(url),calls=new Map(),events=new Map();let id=0;ws.onerror=reject;ws.onopen=()=>resolve({send:(method,params={})=>new Promise((ok,no)=>{const i=++id,tm=setTimeout(()=>{calls.delete(i);no(Error('CDP '+method))},15000);calls.set(i,m=>{clearTimeout(tm);if(m.error)no(Error(m.error.message));else ok(m.result)});ws.send(JSON.stringify({id:i,method,params}))}),on:(event,f)=>events.set(event,f),close:()=>ws.close()});ws.onmessage=(e)=>{const m=JSON.parse(e.data);if(m.id){calls.get(m.id)?.(m);calls.delete(m.id)}else events.get(m.method)?.(m.params)}})}

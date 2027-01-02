@@ -10,7 +10,7 @@ function create(origin){
  const site={environment:'b-test',region:'fixture-region',tenantId:'fixture-org',issuer:'https://fixture.invalid',clientId:'fixture-web'}
  const binding={...site,sessionRef:'fixture-session',generation:'one',subject:'u_20',scopes:['profile','models:read','media:read','media:quote','media:tasks:read'],expiresAt:Date.now()+15*60_000,groupId:7,allowedGroupIds:[7,8]}
  const f={active:true,reads:[],delay:0}
- f.routes=createWebAccountRoutes({origin,sites:[{...site,webCatalog:{registered:true,models:true,mediaRead:true,mediaQuote:true,mediaTasks:true}}],adapter:{
+ const route=createWebAccountRoutes({origin,sites:[{...site,webCatalog:{registered:true,models:true,mediaRead:true,mediaQuote:true,mediaTasks:true}}],adapter:{
   async resolveSession(){return f.active?{state:'authenticated',binding}:{state:'signed-out'}},async isSessionCurrent(){return f.active},async readProfile(){throw Error('not used')},
   async readCatalog(b,q){f.reads.push({...q});let response
    if(q.kind==='groups')response={code:0,data:{groups:[7,8].map(id=>({id,name:'Fixture group '+id,default:id===7,protocol:'openai_responses',billing_mode:'wallet'})),model_catalog_path:'/v1/models',group_header:'X-KejiCode-Group',media_read:true,media_quote:true,media_invoke:false,media_tasks:true,media_task_path:'/api/v1/app-oauth/media-task'}}
@@ -21,6 +21,12 @@ function create(origin){
    return {binding:b,query:q,status:200,response}
   }
  }})
+ f.routes=(req,res)=>{
+  if(req.method==='GET'&&req.url==='/studio/api/session/catalog/status'){
+   f.reads.push({kind:'status'});return res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({version:1,environment:'b-test',...(f.active?{state:'granted',expiresAt:binding.expiresAt}:{state:'signed-out'})}))
+  }
+  return route(req,res)
+ }
  return f
 }
 async function exercise({js,t,click,input,select,page,shot,widthCheck,width,fixture:f,until}){

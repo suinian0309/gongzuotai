@@ -27,6 +27,7 @@ def main():
    if not u.path.startswith("/studio/api/"):return super().do_GET()
    if not u.path.startswith("/studio/api/session/catalog/"):return self.respond(501,{"version":1,"state":"unavailable"})
    kind=u.path.rsplit("/",1)[-1];params=urllib.parse.parse_qs(u.query);g=int(params.get("groupId",["0"])[0]);m=params.get("modelId",[""])[0];seconds=int(params.get("seconds",["0"])[0]);state.reads.append((kind,g,m,seconds))
+   if kind=="status":return self.respond(200,{"version":1,"state":"granted" if state.active else "signed-out","environment":"b-test",**({"expiresAt":int(time.time()*1000)+900_000} if state.active else {})})
    if not state.active:return self.respond(401,{"version":1,"state":"signed-out","environment":"b-test"})
    if kind=="groups":
     data={**CLOSED,"mediaRead":True,"mediaQuote":True,"groups":[{"groupId":i,"name":"同名合成分组" if i in (7,8) else "未选合成分组","isDefault":i==7,"protocol":"openai_responses","billingMode":"wallet"} for i in (7,8,9)]}
