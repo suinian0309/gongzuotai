@@ -1,11 +1,12 @@
 // KejiCode Studio offline storyboard, inspired by the original MIT licensed video workflow.
 // The editor is intentionally independent of remote tasks and video rendering.
+import {readCutTrack,type CutTrack} from './cutTimeline'
 import {downloadEditorFile} from './downloadEditorFile'
 export const maxStoryboardDocumentBytes=24*1024*1024
 export const storyboardDocumentFits=(doc:Storyboard)=>new TextEncoder().encode(JSON.stringify(doc)).byteLength<=maxStoryboardDocumentBytes
 export const storyboardShotTypes=['远景','全景','中景','近景','特写','大特写','俯拍','仰拍'] as const
 export const storyboardMovements=['固定','推进','拉远','摇镜','横移','跟拍','升降','环绕','手持'] as const
-export type Shot={id:string;title:string;seconds:number;type:string;movement:string;visual:string;dialogue:string;notes:string;image?:string;clipWorkId?:string;clipRevision?:string;sourceSegment?:string}
+export type Shot={id:string;title:string;seconds:number;type:string;movement:string;visual:string;dialogue:string;notes:string;image?:string;clipWorkId?:string;clipRevision?:string;sourceSegment?:string;cutTrack?:CutTrack}
 export type Snapshot={id:string;label:string;createdAt:string;shots:Shot[]}
 export type Storyboard={kind:'storyboard';schema:1;shots:Shot[];versions:Snapshot[];directorScript?:string}
 export const maxStoryboardShots=100
@@ -19,8 +20,8 @@ const cleanDuration=(value:unknown)=>Number.isFinite(Number(value))?Math.min(300
 const safeImage=(value:unknown)=>typeof value==='string'&&value.length<=2_800_000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:undefined
 const record=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{}
 const shotFrom=(raw:unknown):Shot=>{
-  const r=record(raw)
-  return {...newShot(),...(validStoryboardPointer(r.sourceSegment)?{sourceSegment:r.sourceSegment}:{}),id:validStoryboardPointer(r.id)&&r.id.length<=100?r.id:id(),title:text(r.title,120)||'新镜头',seconds:cleanDuration(r.seconds),type: storyboardShotTypes.find(v=>v===r.type)||'中景',movement:storyboardMovements.find(v=>v===r.movement)||'固定',visual:text(r.visual,4000),dialogue:text(r.dialogue,3000),notes:text(r.notes,2000),image:safeImage(r.image),clipWorkId:validStoryboardPointer(r.clipWorkId)?r.clipWorkId:undefined,clipRevision:validStoryboardPointer(r.clipRevision)?r.clipRevision:undefined}
+  const r=record(raw),cutTrack=readCutTrack(r.cutTrack)
+  return {...newShot(),...(cutTrack?{cutTrack}:{}),...(validStoryboardPointer(r.sourceSegment)?{sourceSegment:r.sourceSegment}:{}),id:validStoryboardPointer(r.id)&&r.id.length<=100?r.id:id(),title:text(r.title,120)||'新镜头',seconds:cleanDuration(r.seconds),type: storyboardShotTypes.find(v=>v===r.type)||'中景',movement:storyboardMovements.find(v=>v===r.movement)||'固定',visual:text(r.visual,4000),dialogue:text(r.dialogue,3000),notes:text(r.notes,2000),image:safeImage(r.image),clipWorkId:validStoryboardPointer(r.clipWorkId)?r.clipWorkId:undefined,clipRevision:validStoryboardPointer(r.clipRevision)?r.clipRevision:undefined}
 }
 const parseShots=(value:unknown)=>{
   const seen=new Set<string>()

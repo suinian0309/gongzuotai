@@ -10,6 +10,7 @@ import {WebReviewDialog} from './WebReviewDialog'
 import {WebHelp} from './WebHelp'
 import {readWebRoute,webLabels,legacyDestination,type WebRoute} from './webRoutes'
 import {makeReview,acceptReview,type DemoDraft,type RehearsalReview} from './webRehearsal'
+import {CutTimelineWeb} from '../editors/CutTimelineContext'
 import './webStudio.css'
 const WebReference=lazy(()=>import('./WebReferenceDesk').then(x=>({default:x.WebReferenceDesk})))
 const WebSkills=lazy(()=>import('./WebSkillLibrary').then(x=>({default:x.WebSkillLibrary})))
@@ -56,7 +57,7 @@ export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenPro
  {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}
- {legacy&&route!=='drama'&&<div className="kw-existing">{existing}</div>}
+ {legacy&&route!=='drama'&&<div className="kw-existing"><CutTimelineWeb.Provider value={true}>{existing}</CutTimelineWeb.Provider></div>}
  {route==='assets'&&<Suspense fallback={<p>正在打开私有素材库…</p>}><WebAssetVault onText={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='projects'&&<Suspense fallback={<p>正在打开账户工程…</p>}><WebProjectVault workspace={workspace} onRestore={onRestore}/></Suspense>}
  {error&&<p className="kw-alert" role="alert">{error}</p>}
