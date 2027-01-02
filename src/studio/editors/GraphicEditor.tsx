@@ -6,6 +6,8 @@ import {
   graphicPageMarkup,graphicRatio,exportGraphicHtml,graphicFilename,allowedGraphicImage
 } from './graphicDocument'
 import './graphicEditor.css'
+import {GraphicDeliveryPanel} from './GraphicDeliveryPanel'
+import {inspectRasterBytes} from './graphicRaster'
 import {graphicEditorTargets,type EditorTarget} from '../editorTargets'
 
 type Props={projectId:string; document:Record<string,unknown>|undefined; onSave:(document:Record<string,unknown>)=>void;onBatch?:(targets:EditorTarget[])=>void;onPickMaterial?:(target:EditorTarget)=>void}
@@ -15,10 +17,11 @@ function download(filename:string,data:string,mime:string){return downloadEditor
 /** Only user-selected local raster images, downsampled; no network access, metadata discarded. */
 export async function readGraphicImage(file:File):Promise<string>{
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024)throw new Error('请选择 20 MB 以内的 PNG、JPEG 或 WebP 图片。')
+  const pixels=inspectRasterBytes(new Uint8Array(await file.arrayBuffer()),file.type,24_000_000)
   const url=URL.createObjectURL(file)
   try {
     const image=new Image();image.src=url;await image.decode()
-    if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth*image.naturalHeight>48_000_000)throw new Error('图像尺寸过大，无法安全处理。')
+    if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth*image.naturalHeight>24_000_000||image.naturalWidth*image.naturalHeight!==pixels.width*pixels.height)throw new Error('图像尺寸过大，无法安全处理。')
     const scale=Math.min(1,1280/Math.max(image.naturalWidth,image.naturalHeight))
     const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale))
     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('此设备无法使用画布。')
@@ -67,7 +70,20 @@ function InnerGraphicEditor({projectId,document:initial,onSave,onBatch,onPickMat
     try{
       const parsed:unknown=JSON.parse(await file.text())
       if(!parsed||typeof parsed!=='object'||(parsed as Record<string,unknown>).kind!=='graphic'||(parsed as Record<string,unknown>).version!==1||!Array.isArray((parsed as Record<string,unknown>).pages))throw new Error('该文件不是支持的图文项目。')
-      if(!active.current||!window.confirm('导入将替换当前项目页面，确定继续？'))return
+      const raw=parsed as Record<string,unknown>,pages=raw.pages as unknown[]
+      if(pages.length<1||pages.length>graphicPageLimit)throw Error('导入页数不在 1–20 页范围，未替换原项目。请先拆分文件。')
+      if(typeof raw.title==='string'&&raw.title.length>100)throw Error('系列名称超出编辑器限制，请先调整原备份。')
+      const missing:number[]=[]
+      for(let i=0;i<pages.length;i++){
+        const p=pages[i] as Record<string,unknown>|null
+        if(!p||typeof p!=='object')throw Error('第 '+(i+1)+' 页格式无效，未导入。')
+        for(const [key,max] of [['title',100],['subtitle',180],['body',1500]] as const){
+          if(typeof p[key]==='string'&&(p[key] as string).length>max)throw Error('第 '+(i+1)+' 页文字过长，请在原文件中分拆或调整，未截断、未导入。')
+        }
+        if(p.image&&!allowedGraphicImage(p.image))missing.push(i+1)
+      }
+      const warning=missing.length?'第 '+missing.join('、')+' 页的配图不是可直接保留的本地图片，导入会留下空占位（不会访问链接）。':''
+      if(!active.current||!window.confirm(warning+'导入将替换当前项目页面，确定继续？'))return
       const next=normalizeGraphicDocument(parsed as Record<string,unknown>);commit(()=>next);setSelected(next.pages[0]!.id);setMessage('已导入图文备份并保存。')
     }catch(error){if(active.current)setMessage(error instanceof Error?error.message:'导入失败')}
   }
@@ -112,6 +128,7 @@ function InnerGraphicEditor({projectId,document:initial,onSave,onBatch,onPickMat
         {page.image&&<div className="kg-image-ops"><label>裁切重点<select value={page.imagePosition} aria-label="裁切重点" onChange={e=>update({imagePosition:e.target.value})}><option value="center">居中</option><option value="top">顶部</option><option value="bottom">底部</option><option value="left">左侧</option><option value="right">右侧</option></select></label><button type="button" onClick={()=>update({image:''})}>移除配图</button></div>}
       </aside>
     </div>
+    <GraphicDeliveryPanel source={value} pageIndex={index} disabled={busy}/>
     {message&&<p role="status" className="kg-message">{message}</p>}
   </section>
 }
