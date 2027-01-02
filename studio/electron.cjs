@@ -3,6 +3,7 @@ const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { relay } = require('./relay.cjs')
 const {registerAccountIpc}=require('./account-desktop.cjs')
+const {registerWorkspaceIpc}=require('./workspace-desktop.cjs')
 const base = require('./endpoint.json')
 const file = join(__dirname,'web','index.html')
 app.whenReady().then(() => {
@@ -29,6 +30,16 @@ app.whenReady().then(() => {
     return true
   })
   registerAccountIpc({ipcMain,win,origin:pathToFileURL(file).href,shell})
+  const closeStorage=registerWorkspaceIpc({ipcMain,win,origin:pathToFileURL(file).href,
+    directory:join(app.getPath('userData'),'studio-workspace')})
+  let draining=false
+  const drainBeforeQuit=e=>{
+    e.preventDefault()
+    if(draining)return
+    draining=true
+    void closeStorage().finally(()=>{app.removeListener('before-quit',drainBeforeQuit);app.quit()})
+  }
+  app.on('before-quit',drainBeforeQuit)
   win.loadFile(file)
 })
 app.on('window-all-closed',()=>app.quit())

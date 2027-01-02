@@ -1,10 +1,11 @@
 import {createRoot} from 'react-dom/client'
 import {Studio} from '../src/studio/Studio'
+import type {WorkspaceHostTransport} from '../src/studio/workspace'
 import type {Transport, Result} from '../src/studio/gateway'
 
 declare global {
   interface Window {
-    studio?: {send:Transport}
+    studio?: {send:Transport;workspaceGet?:WorkspaceHostTransport['get'];workspaceSave?:WorkspaceHostTransport['save']}
     StudioAndroid?: {send:(data:string)=>void}
     studioReply:(error:string,data:Result)=>void
   }
@@ -24,4 +25,7 @@ const send:Transport = request => {
     window.StudioAndroid!.send(JSON.stringify(request))
   })
 }
-createRoot(document.getElementById('root')!).render(<Studio send={send}/>)
+const native=window.studio
+const workspaceHost:WorkspaceHostTransport|undefined=native?.workspaceGet&&native.workspaceSave
+  ?{get:native.workspaceGet,save:native.workspaceSave}:undefined
+createRoot(document.getElementById('root')!).render(<Studio send={send} workspaceHost={workspaceHost}/>)
