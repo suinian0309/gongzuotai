@@ -3,10 +3,15 @@
 // or fetch/widen authorization; only the supplied, projected catalog is used.
 import {selectedLocalReferences,type WebReferenceAsset,type WebLocalReference} from './webPromptTools'
 export type {WebReferenceAsset,WebLocalReference} from './webPromptTools'
+export type ModelDurationRange={min:number;max:number;step:number}
+export type ModelInputLimits={maxReferences?:number;startFrame?:boolean;endFrame?:boolean}
+export type ModelQuoteSummary={amount:string;currency:string;seconds:number;resolution:string;quotedAt:string}
 export type WebModel={
  id:string;label:string;vendor:string;kind:'image'|'video'|'text'|'unknown';description?:string
  ratios:string[];durations:number[];resolutions:string[];capability?:string[]
  billing?:{basis:'item'|'second';amount:number;unit:string}
+ // Actual endpoint model identity is separate from the group-qualified UI row key.
+ modelId?:string;groupId?:number;manufacturer?:string;durationRange?:ModelDurationRange;inputLimits?:ModelInputLimits;observedQuote?:ModelQuoteSummary;specObservedAt?:string
  evidence:'demo'|'gateway';invokable:boolean
 }
 export type WebOrderDraft={modelId:string;prompt:string;ratio?:string;seconds?:number;resolution?:string;localReferences?:WebLocalReference[]}
@@ -21,12 +26,36 @@ export type WebCreatorDeskProps={
  assets?:readonly WebReferenceAsset[]
 }
 export type CreatorKind=WebModel['kind']
-export type ModelFilter={query:string;kind:'all'|CreatorKind;vendor:string;favoritesOnly:boolean;availableOnly:boolean;sort:'catalog'|'name'|'vendor'|'authorized'}
+export type ModelFilter={query:string;kind:'all'|CreatorKind;vendor:string;groupId?:number;favoritesOnly:boolean;availableOnly:boolean;verifiedOnly?:boolean;referenceFilter?:'all'|'known'|'start'|'end';sort:'catalog'|'name'|'vendor'|'authorized'}
 export const kindNames={image:'图片',video:'视频',text:'文字',unknown:'待核实'} as const
 const idValid=(id:unknown):id is string=>typeof id==='string'&&id.trim()===id&&id.length>0&&id.length<=180&&!/[\u0000-\u001f\u007f]/.test(id)
 const value=(v:unknown,n:number)=>typeof v==='string'&&!/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v)?v.trim().slice(0,n):''
 const options=(v:unknown)=>Array.isArray(v)?[...new Set(v.flatMap(s=>{const p=value(s,80);return p?[p]:[]}))].slice(0,40):[]
 const durations=(v:unknown)=>Array.isArray(v)?[...new Set(v.filter(n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=86400))].slice(0,60):[]
+const nonnegative=(n:unknown,max:number):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=max
+const date=(s:unknown):s is string=>typeof s==='string'&&s.length<=64&&Number.isFinite(Date.parse(s))&&/^\d{4}-\d{2}-\d{2}T/.test(s)
+function projectRange(range:ModelDurationRange|undefined):ModelDurationRange|undefined{
+ return range&&nonnegative(range.min,86400)&&range.min>0&&nonnegative(range.max,86400)&&range.max>=range.min&&nonnegative(range.step,86400)&&range.step>0&&(range.max-range.min)%range.step===0?{min:range.min,max:range.max,step:range.step}:undefined
+}
+function projectInputs(limits:ModelInputLimits|undefined):ModelInputLimits|undefined{
+ if(!limits)return
+ const fields:ModelInputLimits={}
+ if(nonnegative(limits.maxReferences,100))fields.maxReferences=limits.maxReferences
+ if(typeof limits.startFrame==='boolean')fields.startFrame=limits.startFrame
+ if(typeof limits.endFrame==='boolean')fields.endFrame=limits.endFrame
+ return Object.keys(fields).length?fields:undefined
+}
+function projectQuote(q:ModelQuoteSummary|undefined):ModelQuoteSummary|undefined{
+ if(!q||typeof q.amount!=='string'||!/^\d{1,15}\.\d{8}$/.test(q.amount)||typeof q.currency!=='string'||!/^[A-Z]{3}$/.test(q.currency)||!nonnegative(q.seconds,3600)||q.seconds===0||!value(q.resolution,80)||!date(q.quotedAt))return
+ return {amount:q.amount,currency:q.currency,seconds:q.seconds,resolution:value(q.resolution,80),quotedAt:q.quotedAt}
+}
+export const displayModelId=(m:WebModel)=>m.modelId||m.id
+export const modelSpecDuration=(m:WebModel)=>m.durationRange
+ ?m.durationRange.min===m.durationRange.max?m.durationRange.min+' 秒':m.durationRange.min+'–'+m.durationRange.max+' 秒 / 步长 '+m.durationRange.step+' 秒'
+ :m.durations.length?m.durations.join(' / ')+' 秒':'未提供'
+export const modelReferenceCount=(m:WebModel)=>m.inputLimits?.maxReferences===undefined?'未提供':m.inputLimits.maxReferences===0?'明确不接参考图':'最多 '+m.inputLimits.maxReferences+' 个'
+export const frameSupport=(supported:boolean|undefined)=>supported===true?'支持':supported===false?'明确不支持':'未提供'
+export const comparisonPrice=(m:WebModel)=>m.observedQuote?m.observedQuote.amount+' '+m.observedQuote.currency+' / 条':modelPrice(m)
 export function projectWebCatalog(input:readonly WebModel[]):WebModel[]{
  // A duplicate id is ambiguous: neither row may be used as a billable choice.
  const counts=new Map<string,number>()
@@ -35,11 +64,13 @@ export function projectWebCatalog(input:readonly WebModel[]):WebModel[]{
  for(const m of input){
   if(!m||!idValid(m.id)||counts.get(m.id)!==1||!['image','video','text','unknown'].includes(m.kind)||!['demo','gateway'].includes(m.evidence))continue
   const label=value(m.label,120),vendor=value(m.vendor,90);if(!label||!vendor)continue
+  const modelId=idValid(m.modelId)?m.modelId:undefined,manufacturer=value(m.manufacturer,90),groupId=nonnegative(m.groupId,Number.MAX_SAFE_INTEGER)&&m.groupId>0?m.groupId:undefined
+  const range=m.kind==='video'?projectRange(m.durationRange):undefined,limits=projectInputs(m.inputLimits),quote=m.evidence==='gateway'&&m.kind==='video'?projectQuote(m.observedQuote):undefined
   const billing=m.billing&&['item','second'].includes(m.billing.basis)&&typeof m.billing.amount==='number'&&Number.isFinite(m.billing.amount)&&m.billing.amount>=0&&value(m.billing.unit,24)
     ?{basis:m.billing.basis,amount:m.billing.amount,unit:value(m.billing.unit,24)}:undefined
   // Prices are accepted only when supplied openly in the projected catalog.
   list.push({id:m.id,label,vendor,kind:m.kind,evidence:m.evidence,invokable:m.invokable===true,
-    description:value(m.description,500),ratios:options(m.ratios),resolutions:options(m.resolutions),durations:m.kind==='video'?durations(m.durations):[],capability:options(m.capability),...(billing?{billing}:{})})
+    description:value(m.description,500),ratios:options(m.ratios),resolutions:options(m.resolutions),durations:m.kind==='video'?durations(m.durations):[],capability:options(m.capability),...(billing?{billing}:{}),...(modelId?{modelId}:{}),...(manufacturer?{manufacturer}:{}),...(groupId?{groupId}:{}),...(range?{durationRange:range}:{}),...(limits?{inputLimits:limits}:{}),...(quote?{observedQuote:quote}:{}),...(m.evidence==='gateway'&&date(m.specObservedAt)?{specObservedAt:m.specObservedAt}:{})})
  }
  return list
 }
@@ -50,10 +81,10 @@ export function groupWebModels(models:readonly WebModel[]):Array<{vendor:string;
 }
 export function filterWebModels(models:readonly WebModel[],f:ModelFilter,favorites:ReadonlySet<string>):WebModel[]{
  const q=f.query.trim().toLocaleLowerCase()
- const list=models.filter(m=>(f.kind==='all'||m.kind===f.kind)&&(!f.vendor||m.vendor===f.vendor)&&(!f.favoritesOnly||favorites.has(m.id))&&(!f.availableOnly||m.invokable)&&(!q||[m.id,m.label,m.vendor,m.description,...(m.capability||[])].join(' ').toLocaleLowerCase().includes(q)))
+ const list=models.filter(m=>(f.kind==='all'||m.kind===f.kind)&&(!f.vendor||m.vendor===f.vendor)&&(!f.groupId||m.groupId===f.groupId)&&(!f.favoritesOnly||favorites.has(m.id))&&(!f.availableOnly||m.invokable)&&(!f.verifiedOnly||!!m.specObservedAt)&&(!f.referenceFilter||f.referenceFilter==='all'||(f.referenceFilter==='known'?!!m.inputLimits:f.referenceFilter==='start'?m.inputLimits?.startFrame===true:m.inputLimits?.endFrame===true))&&(!q||[m.id,m.modelId,m.label,m.vendor,m.manufacturer,m.description,...(m.capability||[])].join(' ').toLocaleLowerCase().includes(q)))
  if(f.sort==='name')list.sort((a,b)=>a.label.localeCompare(b.label,'zh-CN'))
  if(f.sort==='vendor')list.sort((a,b)=>a.vendor.localeCompare(b.vendor,'zh-CN')||a.label.localeCompare(b.label,'zh-CN'))
- if(f.sort==='authorized')list.sort((a,b)=>Number(b.invokable&&b.evidence==='gateway')-Number(a.invokable&&a.evidence==='gateway'))
+ if(f.sort==='authorized'){const score=(m:WebModel)=>m.invokable&&m.evidence==='gateway'?2:m.specObservedAt?1:0;list.sort((a,b)=>score(b)-score(a))}
  return list
 }
 // A prefill is an editable creative instruction, never an order or a price.
@@ -76,6 +107,7 @@ export function buildWebOrderDraft(model:WebModel|undefined,prompt:string,opts:C
  const seconds=Number(opts.seconds)
  if(model.durations.length&&(!opts.seconds||!model.durations.includes(seconds)))throw Error('请选择当前模型支持的时长')
  const localReferences=selectedLocalReferences(text,references,assets)
+ if(model.inputLimits?.maxReferences!==undefined&&localReferences.length>model.inputLimits.maxReferences)throw Error('本机引用数量超过当前目录明确给出的参考上限。')
  return {modelId:model.id,prompt:text,...(localReferences.length?{localReferences}:{}),...(model.ratios.length?{ratio:opts.ratio}:{}),...(model.durations.length?{seconds}:{}),...(model.resolutions.length?{resolution:opts.resolution}:{})}
 }
 function number(n:number){return Number(n.toPrecision(10)).toLocaleString('en-US',{maximumSignificantDigits:10,useGrouping:false})}
