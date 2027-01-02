@@ -62,9 +62,22 @@ async function run(width,origin){
   await fill('select[aria-label="片长"]','10');await check('document.querySelector(".kc-wc-footer strong").textContent==="0.35 USD"','only supplied price calculation')
   await click('.kc-wc-footer button','进入生成确认',true);draft=JSON.parse(await js('document.getElementById("fixture-draft").textContent'));assert.deepEqual(Object.keys(draft).sort(),['modelId','prompt','ratio','resolution','seconds'])
   for(const [label,route] of [['创作记录','tasks'],['我的素材','assets'],['专业工作流','projects']]){await click('.kc-wc-rail button',label);assert.equal(await js('document.getElementById("fixture-route").textContent'),route)}
+  const reviews=await js('document.getElementById("fixture-reviews").textContent')
+  await click('#fixture-prefill button','回填 A')
+  await check('document.querySelector("[aria-label=创作提示词]").value=== "合成测试创作提示词"&&!!document.querySelector(".kc-wc-prefill")&&document.querySelector(".kc-wc-footer button").disabled','incoming conflict not overwrite or review until choice')
+  await screenshot('prefill-conflict')
+  await click('.kc-wc-prefill button','保留当前提示词');await check('document.querySelector("[aria-label=创作提示词]").value==="合成测试创作提示词"','keep current')
+  await click('#fixture-prefill button','回填 B');await click('.kc-wc-prefill button','替换当前提示词')
+  await check('document.querySelector("[aria-label=创作提示词]").value==="来自画布的外部原稿 B"','explicit replace')
+  await click('#fixture-prefill button','重复 B');await check('!document.querySelector(".kc-wc-prefill")&&document.querySelector("[aria-label=创作提示词]").value==="来自画布的外部原稿 B"','duplicate ignored')
+  await fill('textarea[aria-label="创作提示词"]','');await click('.kc-wc-rail button','模型广场');await click('#fixture-prefill button','回填 C')
+  await check('!document.querySelector(".kc-wc-prefill")&&document.querySelector("[aria-label=创作提示词]").value==="来自参考片段的原稿 C"','empty prompt loaded and creator opened')
+  await click('#fixture-prefill button','超长回填');await check('document.querySelector("[aria-label=创作提示词]").value==="来自参考片段的原稿 C"','overlong not truncated or overwritten')
+  assert.equal(await js('document.getElementById("fixture-reviews").textContent'),reviews,'prefill never invokes review')
+  await fit('prefill narrow width')
   await call('Page.reload');await wait(()=>js('!!document.querySelector("button[aria-label=\\"取消收藏 镜头短片 · 演示\\"]")'),'favorites persisted within session')
   assert.equal(blocked.length,0,'no page outbound traffic')
-  log('PASS Edge '+width+' catalog search, favorites/session, compare/list, model prefill, linked specs, review-only draft, denied model, source price, navigation; no external request')
+  log('PASS Edge '+width+' catalog search, favorites/session, compare/list, model prefill, linked specs, review-only draft, denied model, source price, navigation, prefill keep/replace/dedupe/empty/no review; no external request')
  }finally{socket?.close();proc.kill()}
 }
 ;(async()=>{const s=await server(),origin='http://127.0.0.1:'+s.address().port;try{for(const width of [1280,390])await run(width,origin)}finally{s.close()}})().catch(e=>{log(e.stack);process.exitCode=1})

@@ -13,6 +13,7 @@ export type WebCreatorDeskProps={
  onReview:(draft:WebOrderDraft)=>void
  onNavigate:(route:'tasks'|'assets'|'projects')=>void
  onModeChange?:(mode:'create'|'models')=>void
+ prefill?:{id:string;text:string}
 }
 export type CreatorKind=WebModel['kind']
 export type ModelFilter={query:string;kind:'all'|CreatorKind;vendor:string;favoritesOnly:boolean;availableOnly:boolean;sort:'catalog'|'name'|'vendor'|'authorized'}
@@ -49,6 +50,12 @@ export function filterWebModels(models:readonly WebModel[],f:ModelFilter,favorit
  if(f.sort==='vendor')list.sort((a,b)=>a.vendor.localeCompare(b.vendor,'zh-CN')||a.label.localeCompare(b.label,'zh-CN'))
  if(f.sort==='authorized')list.sort((a,b)=>Number(b.invokable&&b.evidence==='gateway')-Number(a.invokable&&a.evidence==='gateway'))
  return list
+}
+// A prefill is an editable creative instruction, never an order or a price.
+export function validCreatorPrefill(event:unknown):event is {id:string;text:string}{
+ if(!event||typeof event!=='object')return false
+ const e=event as {id?:unknown;text?:unknown}
+ return idValid(e.id)&&typeof e.text==='string'&&e.text.length<=16000&&!!e.text.trim()
 }
 export type CreatorOptions={ratio:string;seconds:string;resolution:string}
 export function initialCreatorOptions(model:WebModel):CreatorOptions{
