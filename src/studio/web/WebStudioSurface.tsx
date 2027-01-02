@@ -8,6 +8,7 @@ import {WebDemoDesk} from './WebDemoDesk'
 import {ErrorBoundary} from '../../client/app/ErrorBoundary'
 import {WebReviewDialog} from './WebReviewDialog'
 import {WebHelp} from './WebHelp'
+import type {CanvasTaskHandoff} from './webCanvasTaskHandoff'
 import {readWebRoute,webLabels,legacyDestination,type WebRoute} from './webRoutes'
 import {makeReview,acceptReview,type DemoDraft,type RehearsalReview} from './webRehearsal'
 import {CutTimelineWeb} from '../editors/CutTimelineContext'
@@ -33,12 +34,21 @@ export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProje
  const [demo,toggle]=useState(sessionDemo),[review,setReview]=useState<RehearsalReview>(),[error,message]=useState(''),[revision,rev]=useState(0)
  const [models,setCatalog]=useState<import('./WebCreatorDesk').WebModel[]>([]),[prefill,refill]=useState<{id:string;text:string}>()
  const [canvasDraft,setCanvasDraft]=useState<string>()
+ const [taskHandoff,setTaskHandoff]=useState<CanvasTaskHandoff>()
  const [directorDraft,setDirectorDraft]=useState<{id:string;text:string}>()
  const callback=useRef(onTool);callback.current=onTool
  const opts=useMediaQuery()
  useEffect(()=>{const listen=()=>{const r=readWebRoute(location.hash);change(r);menu(false);announcements(false);setReview(undefined);message('');if(legacyDestination[r]!==undefined)callback.current(r);window.scrollTo(0,0)};listen();window.addEventListener('hashchange',listen);return()=>window.removeEventListener('hashchange',listen)},[])
  useEffect(()=>{let alive=true;if(demo)import('./WebCreatorDesk').then(m=>{if(alive)setCatalog(m.createDemoWebCatalog().map(r=>r.invokable?{...r,billing:{basis:r.kind==='video'?'second' as const:'item' as const,amount:1,unit:'演示单位（无现金价值）'}}:r))}).catch(()=>{if(alive)message('演示目录加载失败；没有发送模型请求')});else setCatalog([]);return()=>{alive=false}},[demo])
+ useEffect(()=>{
+  const clear=()=>setTaskHandoff(undefined),hidden=()=>{if(document.visibilityState==='hidden')clear()}
+  window.addEventListener('pagehide',clear);window.addEventListener('offline',clear);document.addEventListener('visibilitychange',hidden)
+  return()=>{window.removeEventListener('pagehide',clear);window.removeEventListener('offline',clear);document.removeEventListener('visibilitychange',hidden)}
+ },[])
+ useEffect(()=>{if(route!=='canvas')setTaskHandoff(undefined)},[route])
+ useEffect(()=>{if(!taskHandoff)return;const t=setTimeout(()=>setTaskHandoff(undefined),Math.max(0,taskHandoff.expiresAt-Date.now()));return()=>clearTimeout(t)},[taskHandoff])
  const go=useCallback((r:WebRoute)=>{menu(false);announcements(false);if(readWebRoute(location.hash)===r){if(legacyDestination[r]!==undefined)callback.current(r);window.scrollTo(0,0)}else location.hash='/'+r},[])
+ function handoffTask(h:CanvasTaskHandoff){setCanvasDraft(undefined);setTaskHandoff(h);go('canvas')}
  function setDemo(on:boolean){try{if(on)sessionStorage.setItem('kc.web.preview.mode.v1','on');else sessionStorage.removeItem('kc.web.preview.mode.v1');toggle(on);setReview(undefined);message('')}catch{message('浏览器未允许本机演示存储，未启用')}}
  function order(d:DemoDraft){try{if(!demo)throw Error('当前没有受信服务的下单权限');setReview(makeReview(d,models.find(m=>m.id===d.modelId)));message('')}catch(e){message(e instanceof Error?e.message:'不能形成报价')}}
  const finishLock=useRef(false)
@@ -56,11 +66,11 @@ export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProje
 </section>}
  {route==='reference'&&<Suspense fallback={<p>正在打开本机参考分析…</p>}><WebReference onBrief={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='profile'&&<Suspense fallback={<p>正在打开个人中心…</p>}><WebAccount workspace={workspace}/></Suspense>}
- {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas draftPrompt={canvasDraft} onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
+ {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas draftPrompt={canvasDraft} taskHandoff={taskHandoff} onDismissTaskHandoff={()=>setTaskHandoff(undefined)} onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector importedDraft={directorDraft} onDismissDraft={()=>setDirectorDraft(undefined)} onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
- {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开任务回执…</p>}><WebTaskReceipts/></Suspense>}
+ {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开任务回执…</p>}><WebTaskReceipts onCanvasTask={handoffTask}/></Suspense>}
  {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开本机媒体测试…</p>}><WebMediaLab workspace={workspace} onCopy={onCopyAsset}/></Suspense>}
- {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}
+ {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)} onCanvasTask={handoffTask}/>}
  {route==='dialogue'&&<Suspense fallback={<p>正在打开对话创作…</p>}><WebDialogue onUseDraft={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}} onUseDirector={s=>{setDirectorDraft({id:crypto.randomUUID(),text:s});go('drama')}}/></Suspense>}
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}

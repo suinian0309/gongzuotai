@@ -11,13 +11,15 @@ import {canvasLicenses} from './vendor/CanvasLicenses'
 import {WebCanvasRunner} from './WebCanvasRunner'
 import {WebCanvasTemplateLibrary} from './WebCanvasTemplateLibrary'
 import {WebCanvasAccountVault} from './WebCanvasAccountVault'
+import {WebCanvasTaskReviewPanel} from './WebCanvasTaskReviewPanel'
+import {appendTaskReviewGraph,type CanvasTaskHandoff} from './webCanvasTaskHandoff'
 import {applyCanvasTemplate,canvasFromTemplate,type CanvasTemplate} from './WebCanvasTemplates'
 import type {LocalAction} from './WebCanvasRun'
 import './WebCanvasDesk.css'
 
 type Info={kind:'text'|'image';title:string;text:string;image?:string;action?:LocalAction}
 type DraftNode=Node<Info,'studioDraft'>
-type Props={onUsePrompt?:(text:string)=>void;draftPrompt?:string}
+type Props={onUsePrompt?:(text:string)=>void;draftPrompt?:string;taskHandoff?:CanvasTaskHandoff;onDismissTaskHandoff?:()=>void}
 const CanvasEditing=createContext<{update:(id:string,patch:Partial<Info>)=>void;disabled:boolean;beginResize:()=>void;usePrompt?:Props['onUsePrompt']}>({update:()=>{},disabled:false,beginResize:()=>{}})
 function CanvasCard({id,data,selected}:NodeProps<DraftNode>){
  const actions=useContext(CanvasEditing)
@@ -43,7 +45,7 @@ function EdgeGuide({g}:{g:AlignmentGuide}){
  const style=g.axis==='x'?{left:g.position,top:g.start,height:g.end-g.start,width:1}:{top:g.position,left:g.start,width:g.end-g.start,height:1}
  return <div className="ks-canvas-guide" style={style}/>
 }
-export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
+export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTaskHandoff}:Props){
  const [title,setTitle]=useState('未命名画布'),[nodes,setNodes]=useState<DraftNode[]>([]),[edges,setEdges]=useState<Edge[]>([])
  const [viewport,setViewport]=useState<CanvasViewport>({x:0,y:0,zoom:1}),[mount,setMount]=useState(0),[dirty,setDirty]=useState(false)
  const [versions,setVersions]=useState<CanvasVersion[]>([]),[ready,setReady]=useState(false),[storageReady,setStorageReady]=useState(false)
@@ -94,6 +96,11 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
   lock.current=true;setBusy(true)
   try{const saved=await saveCanvasVersion(copy);setVersions(old=>[saved,...old]);record();restore(saved.document);report('已在现有本机版本库新增账户画布副本。');return true}
   finally{lock.current=false;setBusy(false)}
+ }
+ function appendTaskReview(includeDemoDraft:boolean){
+  if(disabled||!taskHandoff)return false
+  try{const doc=appendTaskReviewGraph(current,taskHandoff,includeDemoDraft);record();pendingFit.current=true;restore(doc,true);report('已追加独立任务核对图，原记录仍为只读内存来源。没有运行任何步骤。');return true}
+  catch(e){report(e instanceof Error?e.message:'任务核对图未追加。',true);return false}
  }
  function applyLocalTemplate(recipe:CanvasTemplate,mode:'append'|'replace'){
   if(disabled)return false
@@ -188,6 +195,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
  const selected=nodes.some(n=>!!n.selected)||edges.some(e=>!!e.selected)
  return <section className="ks-web-canvas" aria-label="Web 无限画布" onKeyDown={e=>{const el=e.target as HTMLElement;if(el.matches("input,textarea,select,[contenteditable=true]"))return;if((e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){e.preventDefault();navigateHistory(e.key.toLowerCase()==="y"||e.shiftKey?"redo":"undo")}}}>
   <header className="ks-web-canvas-top"><div><small>本机工作流草稿 · 开源画布引擎</small><h2>无限画布</h2><p>组织文稿和本机图像、拖动与缩放节点、连接创作步骤。连接仅表达计划，不会调用模型或扣费。</p></div><label>画布名称<input aria-label="画布名称" maxLength={120} value={title} onChange={e=>{record(undefined,'canvas-title');setTitle(e.target.value);setDirty(true)}} disabled={disabled}/></label></header>
+  {taskHandoff&&onDismissTaskHandoff&&<WebCanvasTaskReviewPanel key={taskHandoff.handoffId} handoff={taskHandoff} disabled={disabled} onDismiss={onDismissTaskHandoff} onAppend={appendTaskReview}/>}
   <div className="ks-canvas-actions">
    <button type="button" disabled={disabled||!history.past.length} onClick={()=>navigateHistory('undo')}>撤销 ({history.past.length})</button><button type="button" disabled={disabled||!history.future.length} onClick={()=>navigateHistory('redo')}>重做 ({history.future.length})</button>
    <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>{try{create('text');report('已添加文字节点')}catch(e){report(String(e),true)}}}>＋ 文字节点</button>

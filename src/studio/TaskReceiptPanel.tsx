@@ -17,7 +17,7 @@ function receiptError(e:unknown){
  if(m.includes('每秒最多'))return '查询过快，请稍后手动查询同一操作号。'
  return '本次回执未取得或数据不符合合同。结果未知，请核对原站点记录，不得因此重新创建任务。'
 }
-export function TaskReceiptPanel({groupId,ready,directoryLoaded,query,disabled,onSessionInvalid}:{groupId:number;ready:boolean;directoryLoaded:boolean;query:TaskReceiptQuery;disabled?:boolean;onSessionInvalid?:()=>void}){
+export function TaskReceiptPanel({groupId,ready,directoryLoaded,query,disabled,onSessionInvalid,onCanvasReview}:{groupId:number;ready:boolean;directoryLoaded:boolean;query:TaskReceiptQuery;disabled?:boolean;onSessionInvalid?:()=>void;onCanvasReview?:(receipt:VideoTaskReceipt)=>void}){
  const [operation,setOperation]=useState(''),[receipt,setReceipt]=useState<VideoTaskReceipt>(),[busy,setBusy]=useState(false),[note,setNote]=useState('')
  const serial=useRef(0)
  useEffect(()=>()=>{serial.current++},[])
@@ -47,6 +47,7 @@ export function TaskReceiptPanel({groupId,ready,directoryLoaded,query,disabled,o
  <dt>本地账务状态</dt><dd><strong>{accounting[receipt.state]}</strong>（{receipt.state}）</dd><dt>站点记录任务状态</dt><dd>{receipt.status}（本地记录，非实时上游）</dd>
  <dt>原预扣金额（USD）</dt><dd>{receipt.prechargedAmount} USD。此字段不是当前报价、实付金额或独立退款金额。</dd>
  <dt>创建时间</dt><dd>{new Date(receipt.createdAt).toLocaleString()}</dd></dl>}
+ {receipt&&onCanvasReview&&<button type="button" disabled={busy||disabled} onClick={()=>onCanvasReview(receipt)}>将已读取原回执带到画布核对</button>}
  {note&&<p role="status">{note}</p>}
  <small>只显示当前应用与选中组的本地账本快照；没有上游轮询、下载、创建或再次提交。查询失败、未找到或未知状态都不意味着可以重发。操作号只留在当前页面内存。</small>
  </section>
