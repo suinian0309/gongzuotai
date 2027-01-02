@@ -29,4 +29,3 @@
 - `node --test studio/tests/web-identity.test.cjs`：两个临时 HTTPS 监听、独立临时 TLS 测试 CA。本机两个账号分别进入原 BFF，保留各自原币金额；退出/过期、不同账户/租户/登记、不匹配授权、重放、退出撞上回调、缺登记默认关闭验证。合成“签发方”仅保管短期测试授权码；不模拟实际账户密码、不创建外部用户。
 - Linux 实际浏览器回归（Node Playwright、Chromium、certutil、OpenSSL）：`STUDIO_TEST_CHROMIUM=/path/to/chromium node --test studio/tests/web-identity-browser.cjs`。在临时 HOME/NSS 信任库仅导入本次测试 CA，不使用 ignoreHTTPSErrors；访问 127.0.0.1 和 localhost 两个不同 HTTPS 站点，两个全新上下文（1280×800 与 390×844）各自显式点击确认并读取已有账户 BFF，退出第一账户不影响第二。普通浏览器/日常资料不改；授权码、Cookie、token 不输出。
 - 合并后必须使用完整工作树重跑原有构建和回归。未接正式账户服务、未验证真实注册/Cookie 域/反代 TLS 或线上撤销；没有已上线的结论。验收页面为本机真实 identity 表单和原 BFF，返回工作台的根页面为专用测试壳，不等于生产打包页面全流程验收。
-

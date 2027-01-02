@@ -136,4 +136,3 @@ function createWebIdentityRoutes({registration,authority,provider,clock=Date.now
   }
 }
 module.exports={createWebIdentityRoutes,IDENTITY_PATH:ROOT,IDENTITY_START:START,IDENTITY_CALLBACK:CB,IDENTITY_LOGOUT:END}
-
