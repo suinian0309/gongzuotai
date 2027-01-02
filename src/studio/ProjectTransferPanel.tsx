@@ -25,6 +25,7 @@ export function ProjectTransferPanel({workspace,activeProjectId,disabled,onCommi
   await run(async()=>{setPreview(null);setMode('keep');report('')
    if(!file.size||file.size>archiveByteLimit)throw Error('请选择非空且不超过 24 MiB 的工程包')
    const data=readProjectArchive(await file.text())
+   if(data.project.type==='canvas')throw Error('专用画布工程请在 Web 无限画布恢复，不能导入普通工坊。')
    setPreview({data,name:file.name,size:file.size});report('预检通过。尚未写入工作区。')
   })
  }

@@ -6,6 +6,9 @@ class ProjectError extends Error {constructor(status,state){super(state);this.st
 const deny=(code,msg)=>{throw new ProjectError(code,msg)}
 const idOK=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(id)
 const num=n=>Number.isSafeInteger(n)&&n>=0
+const familyOK=f=>f==='workshop'||f==='canvas'
+const inFamily=(kind,f)=>f==='canvas'?kind==='canvas':kind!=='canvas'
+const canvasMax=1024*1024
 function ownerKey(b){
  const vals=[b.environment,b.region,b.tenantId,b.issuer,b.clientId,b.subject]
  if(vals.some(s=>typeof s!=='string'||!s||s.length>512))throw Error('Invalid trusted owner binding')
@@ -22,22 +25,23 @@ function createProjectStore({filename,validateArchive,maxBytesPerOwner=64*1024*1
  const latest=q('SELECT '+meta+' FROM studio_project_versions_v1 WHERE owner=? AND project=? ORDER BY revision DESC LIMIT 1')
  const list=q('SELECT '+meta+' FROM studio_project_versions_v1 v WHERE owner=? AND NOT EXISTS (SELECT 1 FROM studio_project_versions_v1 n WHERE n.owner=v.owner AND n.project=v.project AND n.revision>v.revision) ORDER BY saved DESC,project')
  const versions=q('SELECT '+meta+' FROM studio_project_versions_v1 WHERE owner=? AND project=? ORDER BY revision DESC')
- const read=q('SELECT archive FROM studio_project_versions_v1 WHERE owner=? AND project=? AND revision=?')
+ const read=q('SELECT archive,kind FROM studio_project_versions_v1 WHERE owner=? AND project=? AND revision=?')
  const usage=q('SELECT COALESCE(SUM(bytes),0) AS total, COUNT(DISTINCT project) AS projects FROM studio_project_versions_v1 WHERE owner=?')
  const insert=q('INSERT INTO studio_project_versions_v1(owner,project,revision,saved,title,kind,bytes,archive) VALUES(?,?,?,?,?,?,?,?)')
  return {
-  list:b=>list.all(ownerKey(b)),
-  versions(b,id){if(!idOK(id))deny(400,'invalid-request');const rows=versions.all(ownerKey(b),id);if(!rows.length)deny(404,'not-found');return rows},
-  read(b,id,rev){if(!idOK(id)||!num(rev)||rev<1)deny(400,'invalid-request');const row=read.get(ownerKey(b),id,rev);if(!row)deny(404,'not-found');return row.archive},
-  save(b,id,baseRevision,raw){
-   if(!idOK(id)||!num(baseRevision)||typeof raw!=='string'||!raw.length)deny(400,'invalid-request')
-   if(Buffer.byteLength(raw)>24*1024*1024)deny(413,'too-large')
+  list(b,family='workshop'){if(!familyOK(family))deny(400,'invalid-request');return list.all(ownerKey(b)).filter(p=>inFamily(p.type,family))},
+  versions(b,id,family='workshop'){if(!idOK(id)||!familyOK(family))deny(400,'invalid-request');const rows=versions.all(ownerKey(b),id);if(!rows.length||rows.some(p=>!inFamily(p.type,family)))deny(404,'not-found');return rows},
+  read(b,id,rev,family='workshop'){if(!idOK(id)||!num(rev)||rev<1||!familyOK(family))deny(400,'invalid-request');const row=read.get(ownerKey(b),id,rev);if(!row||!inFamily(row.kind,family))deny(404,'not-found');return row.archive},
+  save(b,id,baseRevision,raw,family='workshop'){
+   if(!idOK(id)||!num(baseRevision)||typeof raw!=='string'||!raw.length||!familyOK(family))deny(400,'invalid-request')
+   if(Buffer.byteLength(raw)>(family==='canvas'?canvasMax:24*1024*1024))deny(413,'too-large')
    let archive;try{archive=validateArchive(raw)}catch{deny(422,'invalid-archive')}
-   if(!archive||archive.format!=='kejicode.studio.project'||archive.version!==1||archive.project.id!==id)deny(422,'invalid-archive')
+   if(!archive||archive.format!=='kejicode.studio.project'||archive.version!==1||archive.project.id!==id||!inFamily(archive.project.type,family))deny(422,'invalid-archive')
    const data=JSON.stringify(archive),bytes=Buffer.byteLength(data),owner=ownerKey(b)
    db.exec('BEGIN IMMEDIATE')
    try{
     const current=latest.get(owner,id),head=current?.revision||0
+    if(current&&!inFamily(current.type,family))deny(409,'revision-conflict')
     // A lost response can be safely reconciled by rereading. Exact replay is
     // idempotent, but a stale different archive can never overwrite the head.
     if(current&&(head===baseRevision||head===baseRevision+1)&&read.get(owner,id,head).archive===data){db.exec('COMMIT');return {changed:false,project:current}}

@@ -1,6 +1,7 @@
 import {maxProjects,maxProjectTitle,maxStagePrompt,workflowTemplates,type StudioProject,type ProjectStage,type ProjectKind} from './workflows'
 import {maxWorks,type Workspace,type Work} from './workspace'
 import {detectMaterialMime} from './materials'
+import {validateCanvasProjectArchive} from './web/WebCanvasProjectArchive'
 
 // A portable *creative project*, not a backup of credentials or remote operations.
 export const archiveByteLimit=24*1024*1024
@@ -63,6 +64,7 @@ function decode(value:unknown):ProjectArchive{
  const a=dict(value);keys(a,['format','version','project','works','excludedJobs'])
  if(a.format!==format||a.version!==1)return fail('文件不是支持的 KejiCode Studio v1 工程包')
  const p=dict(a.project);keys(p,['id','type','title','createdAt','updatedAt','stages','document'])
+ if(p.type==='canvas')return validateCanvasProjectArchive(value)
  const id=ident(p.id),preset=workflowTemplates.find(x=>x.type===p.type);if(!preset)return fail('此版本不支持该工坊')
  const title=plain(p.title,maxProjectTitle).trim();if(!title)return fail('项目名称不能为空')
  const found=new Set<string>()
@@ -97,6 +99,7 @@ export function readProjectArchive(raw:string):ProjectArchive{
 }
 export function exportProjectArchive(ws:Workspace,projectId:string):string{
  const project=ws.projects.find(p=>p.id===projectId);if(!project)return fail('项目不存在')
+ if(project.type==='canvas')return fail('请在 Web 无限画布中保存专用账户工程。')
  const ids=new Set(project.stages.flatMap(s=>s.workIds))
  if(project.document)document(project.document,undefined,ids)
  const records=ws.works.filter(w=>ids.has(w.id)||w.link?.projectId===projectId)
@@ -123,7 +126,8 @@ function newId(used:Set<string>){
 }
 export function applyProjectArchive(ws:Workspace,a:ProjectArchive,mode:'copy'|'keep'):{workspace:Workspace;receipt?:ImportReceipt}{
  // No mutation of input; duplicates are rekeyed even across independently created workspaces.
- const data=decode(a),conflict=hasProjectConflict(ws,data)
+ const data=decode(a);if(data.project.type==='canvas')return fail('专用画布工程只能在 Web 无限画布恢复，不能作为普通工坊导入。')
+ const conflict=hasProjectConflict(ws,data)
  if(conflict&&mode==='keep')return {workspace:ws}
  if(ws.projects.length>=maxProjects||ws.works.length+data.works.length>maxWorks)return fail('工作区空间不足；不会覆盖或挤出现有项目/作品')
  const used=new Set([...ws.projects.map(p=>p.id),...ws.works.map(w=>w.id),data.project.id,...data.works.map(w=>w.id)])

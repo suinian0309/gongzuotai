@@ -23,3 +23,13 @@
 `node --test studio/tests/web-project-store.test.cjs` 使用临时数据目录、真正 SQLite 和同源 HTTP。覆盖独立用户/租户、并行修改同版仅一个提交、精确重放、版本容量、可移植包重校验、撤销和会话切换，并从关闭后的数据库备份重新打开、还原两个版本的正文和关联作品。
 
 构建 Studio 后，`node studio/tests/web-product-journey.cjs --projects` 使用两个独立的临时浏览器上下文、合成授权和回环服务。首个上下文从导演创建双镜头工程，经预检确认上传；另一个无本机工程的上下文读取同一用户的版本、恢复为新 ID 并打开视频分镜编辑器。全程未连接 A/B 或任何付费服务；测试不代表实际站点已部署、真实 HTTPS 会话已登记或正式数据备份已验证。
+
+
+## 专用 Web 画布工程扩展
+
+画布使用独立类型 `canvas`，不借用既有 Muse、视频或其他七类工坊。包仍为 `kejicode.studio.project` v1；专用规范要求 `stages:[]`、`works:[]`、`excludedJobs:0`，文档严格为 `{kind:"canvas",schema:1,graph:<kejicode.canvas v1>}`。画布图须是非空且无循环的纯文字节点，唯一操作为本机汇集/整理要点；模型、素材、外部地址、嵌入数据、明显凭据及未知字段均拒绝。单包限制1 MiB；沿用现有数据库、owner隔离、容量、版本事务及原7类规则，无数据库迁移。专用 Web 画布可明确恢复为独立本机画布版本，原工坊恢复/导入流程拒绝该类型。
+
+- 画布目录、版本读取和保存使用相同项目 URL 及显式 `X-Studio-Project-Family: canvas`。目录回包专用能力标记为 `family:"canvas"`，缺失即客户端停止；普通路径（不带header）只返回非canvas工坊，回包格式保持旧契约。未知family值返回400；不同类型不可读、不可用不同格式覆盖同一ID。
+- 该 header **仅作数据族过滤与格式协商，不是鉴权**。两条分支都必须通过配置登记、同源请求、resolveSession、isSessionCurrent、authorizeProjects、既有ownerKey。独立的短时context必须来自该family的已授权目录读取，不能跨family或跨账户/会话使用。上传最终校验及事务比较仍是原逻辑；默认不登记真实服务。
+- 用户只在专用画布入口主动读取目录、预检，普通正文必须勾选；确认后才保存确切快照。另存恢复生成新本机节点/连接标识、使用原有本机画布版本库，不自动执行模型或写账户。历史版本/原账户工程均不覆盖。
+- `node --test studio/tests/web-canvas-project-store.test.cjs studio/tests/web-project-store.test.cjs` 合成账号实际回环HTTP与SQLite，覆盖旧路径兼容、错family/context拒绝、不同账户与租户拒绝、失去写权限、冲突及不可变版本。构建 Web 后 `STUDIO_BROWSER=/path/to/chromium python3 studio/tests/web-canvas-account-journey.py` 使用临时合成账号、三套浏览器会话与真实项目路由：桌面两次明确保存、独立手机会话恢复和本机运行、另一账户拒绝查询。绝不代表正式站点的OAuth或项目服务已登记、已部署或真实数据已验证。

@@ -10,6 +10,7 @@ import {appendCanvasTemplate,canvasTemplates,canvasToPrompt,exportCanvasPng,layo
 import {canvasLicenses} from './vendor/CanvasLicenses'
 import {WebCanvasRunner} from './WebCanvasRunner'
 import {WebCanvasTemplateLibrary} from './WebCanvasTemplateLibrary'
+import {WebCanvasAccountVault} from './WebCanvasAccountVault'
 import {applyCanvasTemplate,canvasFromTemplate,type CanvasTemplate} from './WebCanvasTemplates'
 import type {LocalAction} from './WebCanvasRun'
 import './WebCanvasDesk.css'
@@ -86,6 +87,13 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
  function addTemplate(){
   try{const document=appendCanvasTemplate(current,template);record();pendingFit.current=true;restore(document,true);report('已追加本机模板，现有草稿及连接保留。')}
   catch(e){report(e instanceof Error?e.message:'模板添加失败',true)}
+ }
+ async function restoreAccountCanvas(copy:CanvasDraft){
+  if(disabled||lock.current)return false
+  if(dirty&&!window.confirm('将账户版本另存为独立本机画布并打开？当前未保存草稿不会自动存档，可先取消并保存。'))return false
+  lock.current=true;setBusy(true)
+  try{const saved=await saveCanvasVersion(copy);setVersions(old=>[saved,...old]);record();restore(saved.document);report('已在现有本机版本库新增账户画布副本。');return true}
+  finally{lock.current=false;setBusy(false)}
  }
  function applyLocalTemplate(recipe:CanvasTemplate,mode:'append'|'replace'){
   if(disabled)return false
@@ -219,6 +227,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
    </ReactFlow></CanvasEditing.Provider>
    {!nodes.length&&<div className="ks-canvas-empty">添加文字或图像节点，开始编排你的创作流程。</div>}
   </div>
+  <WebCanvasAccountVault document={current} disabled={disabled} onRestore={restoreAccountCanvas}/>
   <WebCanvasTemplateLibrary document={current} selectedIds={nodes.filter(n=>n.selected).map(n=>n.id)} disabled={disabled} onApply={applyLocalTemplate}/>
   <WebCanvasRunner document={current} disabled={disabled} onUsePrompt={onUsePrompt}/>
   <div className="ks-canvas-prompt"><h3>工作流提示词草稿</h3><p>按连接关系整理选中的节点（未选则整理全图），包含文字与依赖关系，不附图片内容、不自动提交。你可以修改后带回创作台。</p><button type="button" disabled={disabled||!nodes.length} onClick={prepareGraphPrompt}>整理工作流提示词</button><textarea aria-label="可编辑工作流提示词" value={graphPrompt} maxLength={32768} rows={5} onChange={e=>setGraphPrompt(e.target.value)} placeholder="先整理画布内容，也可以自行输入…" disabled={disabled}/><button type="button" disabled={disabled||!graphPrompt.trim()||!onUsePrompt} onClick={()=>onUsePrompt?.(graphPrompt)}>将提示词带回创作台</button></div>
