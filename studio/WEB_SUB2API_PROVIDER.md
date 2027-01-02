@@ -1,0 +1,35 @@
+# Studio Web / Sub2API confidential BFF provider（本地候选）
+
+**基于真实 B 候选 `1617393` 的文档及 Go 实现，和 B 专组当前 `web_confidential` 合同对齐，未连真实 B、未创建真实登记、未部署 A/B。** 仓库 `suinian0309/sub2api-kejicode` 的 `docs/desktop-oauth.md`、`docs/studio-api-contract.md`，以及该提交 `backend/internal/server/routes/app_oauth.go:50–125`、`backend/internal/service/app_oauth.go:697–796`、`backend/internal/service/app_oauth_resources.go:182–242` 和 `backend/internal/pkg/response/response.go` 是现有路径/表单/响应的来源。Web 专组确认新类型使用 GroupID=0、Quota=0、AutoKey=false、无 Model/Models/ExtraGroups，只有 profile / balance:read / usage:read。旧 1617393 的 `desktop_public` 与普通机密客户端不能替代新登记；新 Go 实现的远端合并、部署和实站兼容仍需另外核对。本切片不修改现有登录 scope、账本、项目/素材或模型权限。
+
+## 服务器接入边界
+
+`createSub2ApiWebProvider({registration,clientSecret,timeoutMs})` 在服务端显式构造；未给完整登记/秘密即拒绝构造。保持 `web-local.cjs` 默认未登记、501，不自动读取文件、进程环境变量、浏览器表单、Cookie 或任何 client_secret 请求头。本模块不进入前端打包。宿主只有在已核实的 B Web 登记明确批准后才配置：
+
+- registration 包含 `clientType:'web'`（Studio 主机合同）、`sub2apiClientType:'web_confidential'`（签发站登记类型）、`registrationVerified:true`、固定 HTTPS `origin`/`issuer`、`clientId`/`tenantId`/`region`/`environment`、`callback = origin + '/studio/identity/callback'`、`authorizationEndpoint = issuer + '/app-oauth/authorize'`，以及三项 scope。client secret 由独立服务器凭据保险库提供，绝不赋给浏览器或写入仓库。现有测试随机生成 mock secret，不依靠任何已配置帐号。
+- 仅挂 `createWebIdentityRoutes({registration,authority,provider})` 的已登记宿主，并让原 BFF 使用同一个可信会话权威。在服务器内部，authority 使用 provider 的 opaque `grantRef` 关联第一方已登录 binding；`readProfile(binding,{grantRef,signal})` 的 grantRef **只从已核实的当前会话记录解析**，不得取自浏览器。`isGrantCurrent(grantRef,binding)` 是同步、精确 local 句柄检查，非实际 issuer 健康或远程实时撤销证明。`openSyntheticWebIdentity` 新增可选 `grantAvailable` 回调与内部 grantRef 接口用于本机实验；未提供时继续原隔离 fixture 语义。实际 host 在账户投影前后仍执行现有 `isSessionCurrent` 检查。不将只读登录当成项目、素材、回执等独立权限。
+
+## 真实协议字段与约束
+
+| 操作 | 固定签发方路径 | 认证及参数 |
+|---|---|---|
+| 本人授权界面 | `/app-oauth/authorize` | 已有 identity route 的 S256、state、精确 callback、scope，由本人在浏览器确认 |
+| 兑换 | POST `/api/v1/app-oauth/token` | Basic client_id:secret，URL-encoded 表单 `grant_type=authorization_code`、`code`、`redirect_uri`、`code_verifier`；无表单 client_id/client_secret、无 URL query |
+| 查身份 | GET `/api/v1/app-oauth/me` | Bearer；标准 `code=0,message,data` envelope 仅 active/client_id/issuer/sub/name，无组、email、绑定或额外密钥 |
+| 查钱包和应用用量 | GET `/api/v1/app-oauth/usage` | 同一 Bearer；仅 USD wallet、精确十进制 balance/app_actual_cost 和非负整数 requests；不是全站用量、不提供订阅折算 |
+| 撤销会话 | POST `/api/v1/app-oauth/revoke` | 同站 Basic；表单仅 `token`，成功 `{}`；不调用管理员、用户全局或跨应用撤销 |
+
+Token 是原始 OAuth JSON `access_token`（`aat.` + 32 随机字节 base64url）、`token_type:'Bearer'`、`expires_in`（不超过900秒）、精确三项 `scope`。不使用 offline_access 或 refresh，任何过量 scope、refresh、错误主体/issuer/client、额外组或订阅字段均 fail closed；已知有效形态但不合约的 token 尝试在同站撤销。每次 profile 读取前核对 `/me`，同一 token 取 `/usage`，读取后再次核对 `/me` 的 issuer/subject/active；原 BFF 重查本地精确 session generation 后才显示。发现真实 provider 失效时原 BFF 依据可信适配器重新检查 generation，而不是采信错误文字，立即 401；未知服务不可用则不保留旧账户资料。
+
+传输使用 Node HTTPS、系统默认信任链校验，不接受重定向、调用方 URL、转发身份头、Origin、Cookie、跨域发现、解压/超过64KiB的响应、自动重试兑换或任意模型路径。备用 CA 仅允许 `synthetic:true` 的 loopback 测试。Basic 仅送固定 issuer 的 POST，Bearer 仅送 me/usage；不直接把令牌或上游错误回给浏览器，不记录机密、原始响应、授权 code/callback 查询串。测试中错误 issuer/redirect/scope/订阅、TLS CA 不受信任均拒绝。
+
+## 会话与重启责任
+
+本候选 provider 将 token 保持在服务端进程私有、有界内存 Map，不持久化明文凭据；给宿主的纯随机 `grantRef` 是非认证句柄。`discard` 先从本机禁用解析，再按协议撤销；失败仅保留到显式重试 `drainCleanup()`，不恢复使用。配合 synthetic store 的 SQLite 队列，已知句柄的本机退出、轮换、撤权、过期不恢复，网络失败可重试；provider 同进程时仅重开 SQLite 可继续查，完整 provider 进程重启丢失 token 则拒绝该旧会话，不宣称可刷新/恢复上游机密。未知句柄保留为未能确认远程撤销；完整崩溃前签发方可能已接受兑换但响应遗失，也需要正式上游对账、重启恢复和保护策略，不能自动重发授权码。本候选故意不增加真正 token vault 或后台网络轮询；生产要有受审查保险库、幂等撤权调度、监测、容量与密钥轮换、服务端审计和恢复演习。
+
+## 实证
+
+```sh
+node --test studio/tests/sub2api-web-provider.test.cjs studio/tests/web-identity.test.cjs studio/tests/web-identity-durable.test.cjs studio/tests/web-account-routes.test.cjs
+```
+测试使用两个真实临时 TLS server（签发方、工作台）及一处禁止访问的重定向目标，独立临时 CA 并保留证书校验。合成 code/PKCE 与协议表单严格比对，双用户各自精确余额；退出、provider 撤权失败重试、上游读取中撤销、同站身份错位、错误 issuer/scope/refresh/subscription、到期、持久 authority 重开、完整 provider 重建故障关闭、TLS 未受信任、取消已知兑换 cleanup。不涉及账户、金钱、上游模型、正式凭据或部署。B 实际 Go 新 Web client 与 Studio 的网络闭环仍须等双方合并/独立批准的隔离站测试；本地协议仿真不是部署证据。

@@ -37,8 +37,8 @@ function secureFile(directory){
 /** All objects returned from this module are server-side; synthetic profile
  * callbacks receive only a validated binding. No environment keys, public
  * URLs, production registration, real tokens or provider HTTP calls. */
-function openSyntheticWebIdentity({mode,registration,directory,readProfile,clock=Date.now,maxContexts=512,maxAttempts=3,contextTtlMs=600000,sessionTtlMs=86400000}={}){
- if(mode!=='synthetic-loopback'||typeof readProfile!=='function'||!limit(maxContexts,1,4096)||!limit(maxAttempts,1,8)||
+function openSyntheticWebIdentity({mode,registration,directory,readProfile,grantAvailable,clock=Date.now,maxContexts=512,maxAttempts=3,contextTtlMs=600000,sessionTtlMs=86400000}={}){
+ if(mode!=='synthetic-loopback'||typeof readProfile!=='function'||grantAvailable!==undefined&&typeof grantAvailable!=='function'||!limit(maxContexts,1,4096)||!limit(maxAttempts,1,8)||
     !limit(contextTtlMs,300000,3600000)||!limit(sessionTtlMs,1000,86400000))throw Error('Explicit local synthetic store configuration required')
  const site=validateRegistration(registration), pin=digest(JSON.stringify([site.origin,site.callback,site.authorizationEndpoint,site.environment,site.region,site.tenantId,site.issuer,site.clientId,SCOPES]))
  const cookieName='__Host-studio_synthetic_'+pin.slice(0,12)
@@ -71,14 +71,15 @@ function openSyntheticWebIdentity({mode,registration,directory,readProfile,clock
  function fetchContext(b){return b&&ref(b.browserRef)&&ref(b.generation)?get('SELECT * FROM contexts WHERE browser_ref=? AND generation=?',b.browserRef,b.generation):undefined}
  function fromCookie(req){const key=cookieDigest(req);return key?get('SELECT * FROM contexts WHERE digest=?',key):undefined}
  function binding(row){return row?.session_ref?webSession.bindingOf({...site,sessionRef:row.session_ref,generation:row.generation,subject:row.subject,scopes:SCOPES,expiresAt:row.expires_at}):null}
+ function grantLive(row){return !row?.grant_ref||grantAvailable===undefined||grantAvailable(row.grant_ref,binding(row))===true}
  function queue(refValue,when){run(`INSERT INTO grant_cleanup VALUES(?,?,'queued') ON CONFLICT(grant_ref) DO UPDATE SET due_at=MIN(due_at,excluded.due_at),kind='queued'`,refValue,when)}
  function remove(row,when){if(row.grant_ref)queue(row.grant_ref,when);run('DELETE FROM contexts WHERE browser_ref=?',row.browser_ref)}
  function sweep(when){for(const row of all('SELECT browser_ref,grant_ref FROM contexts WHERE expires_at<=?',when))remove(row,when);run('DELETE FROM attempts WHERE expires_at<=?',when)}
- function liveBrowser(b,when){const row=fetchContext(b);if(row&&row.expires_at<=when){remove(row,when);return undefined}return row}
+ function liveBrowser(b,when){const row=fetchContext(b);if(row&&(row.expires_at<=when||!grantLive(row))){remove(row,when);return undefined}return row}
  const authority={
   context(req,res,{site:s,bootstrap,signal}){
    if(!allowed(s,signal))return null
-   let token;const at=now(),row=tx(()=>{sweep(at);const old=fromCookie(req);if(old)return old;if(!bootstrap||get('SELECT COUNT(*) AS n FROM contexts').n>=maxContexts)return null
+   let token;const at=now(),row=tx(()=>{sweep(at);const old=fromCookie(req);if(old&&grantLive(old))return old;if(old)remove(old,at);if(!bootstrap||get('SELECT COUNT(*) AS n FROM contexts').n>=maxContexts)return null
     token=rand();const result={browser_ref:rand(),generation:rand(),expires_at:at+contextTtlMs}
     run('INSERT INTO contexts(browser_ref,digest,generation,expires_at) VALUES(?,?,?,?)',result.browser_ref,digest(token),result.generation,result.expires_at);return result})
    if(token)writeCookie(res,token,Math.ceil(contextTtlMs/1000));return browser(row)
@@ -100,11 +101,12 @@ function openSyntheticWebIdentity({mode,registration,directory,readProfile,clock
   commitSession(b,g,{site:s,signal,req,res}){
    if(!allowed(s,signal)||!ref(g?.grantRef)||!sameSite(g,site)||!exactScopes(g.scopes)||typeof g.subject!=='string'||!/^u_[1-9][0-9]{0,30}$/.test(g.subject))return false
    const at=now();if(!limit(g.expiresAt,at+1,8.64e15))return false
-   const token=rand(),exp=Math.min(g.expiresAt,at+sessionTtlMs)
+   const token=rand(),exp=Math.min(g.expiresAt,at+sessionTtlMs),browserRef=rand(),generation=rand(),sessionRef=rand()
+   const candidate={browser_ref:browserRef,generation,session_ref:sessionRef,grant_ref:g.grantRef,subject:g.subject,expires_at:exp}
    const done=tx(()=>{const row=liveBrowser(b,at),bound=fromCookie(req),staged=get('SELECT kind,due_at FROM grant_cleanup WHERE grant_ref=?',g.grantRef)
-    if(signal?.aborted||!row||bound?.browser_ref!==row.browser_ref||bound.generation!==row.generation||staged?.kind!=='staged'||staged.due_at<=at)return false
+    if(signal?.aborted||!row||bound?.browser_ref!==row.browser_ref||bound.generation!==row.generation||staged?.kind!=='staged'||staged.due_at<=at||!grantLive(candidate))return false
     remove(row,at);run('DELETE FROM grant_cleanup WHERE grant_ref=?',g.grantRef)
-    run('INSERT INTO contexts VALUES(?,?,?,?,?,?,?)',rand(),digest(token),rand(),exp,rand(),g.grantRef,g.subject);return true})
+    run('INSERT INTO contexts VALUES(?,?,?,?,?,?,?)',browserRef,digest(token),generation,exp,sessionRef,g.grantRef,g.subject);return true})
    if(done)writeCookie(res,token,Math.ceil((exp-at)/1000));return done
   },
   endSession(b,{site:s,signal,req,res}){
@@ -114,13 +116,14 @@ function openSyntheticWebIdentity({mode,registration,directory,readProfile,clock
   }
  }
  function current(b){return tx(()=>{const row=b&&get('SELECT * FROM contexts WHERE session_ref=? AND generation=?',b.sessionRef,b.generation)
-  if(!row)return false;const at=now();if(row.expires_at<=at){remove(row,at);return false}return webSession.sameBinding(binding(row),webSession.bindingOf(b))})}
+  if(!row)return false;const at=now();if(row.expires_at<=at||!grantLive(row)){remove(row,at);return false}return webSession.sameBinding(binding(row),webSession.bindingOf(b))})}
  const adapter={
   resolveSession(req,{signal}={}){if(signal?.aborted)return {state:'unavailable'};return tx(()=>{const at=now(),row=fromCookie(req)
    if(row&&row.expires_at<=at){remove(row,at);return {state:row.session_ref?'expired':'signed-out'}}
+   if(row&&!grantLive(row)){remove(row,at);return {state:'signed-out'}}
    const b=binding(row);return b?{state:'authenticated',binding:b}:{state:'signed-out'}})},
   isSessionCurrent(b,{signal}={}){return !signal?.aborted&&current(b)},
-  async readProfile(b,{signal}={}){if(signal?.aborted||!current(b))throw Error('Fixture session no longer current');return readProfile(b,{signal})}
+  async readProfile(b,{signal}={}){if(signal?.aborted||!current(b))throw Error('Fixture session no longer current');const row=get('SELECT grant_ref FROM contexts WHERE session_ref=? AND generation=?',b.sessionRef,b.generation);if(!row?.grant_ref)throw Error('Fixture session no longer current');return readProfile(b,{signal,grantRef:row.grant_ref})}
  }
  // Issuer-grant references are opaque synthetic handles, not tokens. The
  // handoff is staged before returning it to the route, so a consumed callback

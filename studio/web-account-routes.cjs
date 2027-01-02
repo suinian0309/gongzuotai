@@ -193,7 +193,14 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
     return send(res,200,envelope('ok',{...context,kind:catalog.kind,observedAt:new Date().toISOString(),data}))
    }
    if(await call(()=>adapter.isSessionCurrent(frozen,{signal}))!==true)return send(res,401,envelope('signed-out',context))
-   const result=await call(()=>adapter.readProfile(frozen,{signal}))
+   let result
+   try{result=await call(()=>adapter.readProfile(frozen,{signal}))}catch(error){
+    // A trusted provider can learn about revocation during the read. Use the
+    // existing authoritative binding check, not provider error text, to report
+    // sign-out immediately instead of a generic profile failure.
+    if(!signal.aborted&&await call(()=>adapter.isSessionCurrent(frozen,{signal}))!==true)return send(res,401,envelope('signed-out',context))
+    throw error
+   }
    const account=projectProfile(binding,result)
    if(binding.expiresAt<=Date.now())return send(res,401,envelope('expired',context))
    // Recheck the live generation after asynchronous reads, so a revoked or
