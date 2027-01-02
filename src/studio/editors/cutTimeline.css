@@ -1,1 +1,38 @@
 .ks-cut{border:1px solid #98a0aa;border-radius:12px;padding:.8rem;min-width:0}.ks-cut summary{font-weight:650;cursor:pointer}.ks-cut p,.ks-cut li,.ks-cut small{overflow-wrap:anywhere}.ks-cut fieldset{border:1px solid #a3a9b366;border-radius:8px;min-width:0;margin:.6rem 0;padding:.7rem}.ks-cut legend{font-weight:600}.ks-cut .ks-cut-tracks,.ks-cut .ks-cut-fields,.ks-cut-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}.ks-cut .ks-cut-tracks{align-items:stretch;margin-bottom:.5rem}.ks-cut .ks-cut-tracks button{text-align:left;min-width:5rem;max-width:100%;overflow-wrap:anywhere}.ks-cut .ks-cut-tracks small,.ks-cut label:not(:has(input[type=checkbox])){display:block}.ks-cut input:not([type=checkbox]){display:block;max-width:100%;min-width:0;box-sizing:border-box}.ks-cut input[type=number]{width:7rem}.ks-cut button{margin:.1rem;padding:.35rem .55rem}.ks-cut button[aria-pressed=true]{outline:2px solid currentColor}.ks-cut video{display:block;width:min(100%,30rem);max-height:14rem;background:#121212}.ks-cut ul{padding-inline-start:1.1rem}
+
+/* Local Web timeline controls only; preserve the existing native-host layout. */
+.ks-cut .ks-cut-rail{min-width:0;margin-bottom:.9rem}
+.ks-cut .ks-cut-playhead-readout{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;font-variant-numeric:tabular-nums;margin:.35rem 0}
+.ks-cut .ks-cut-playhead-readout [role=timer]{font-weight:700;font-size:1.1rem}
+.ks-cut .ks-cut-playhead-readout span:last-child{font-size:.82rem;opacity:.86}
+.ks-cut .ks-cut-playhead-controls{display:flex;align-items:end;flex-wrap:wrap;gap:.4rem}
+.ks-cut .ks-cut-playhead-controls button,.ks-cut .ks-cut-playhead-controls input,.ks-cut .ks-cut-playhead-controls select{min-height:44px}
+.ks-cut .ks-cut-playhead-controls select{display:block}
+.ks-cut .ks-cut-scrubber{width:100%;height:44px;accent-color:currentColor}
+.ks-cut .ks-cut-rail-legend{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;font-size:.8rem;margin-bottom:.35rem}
+.ks-cut .ks-cut-rail-legend span:nth-child(2){text-decoration:underline;text-decoration-thickness:3px;text-decoration-color:#a99ed5;text-underline-offset:4px}
+.ks-cut .ks-cut-rail-legend span:nth-child(3){color:inherit}
+.ks-cut .ks-cut-multitrack{display:flex;align-items:stretch;overflow-x:auto;position:relative;max-width:100%;min-width:0;border:1px solid #a3a9b366;border-radius:.42rem;box-sizing:border-box;overscroll-behavior-x:contain;scrollbar-width:auto}
+.ks-cut .ks-cut-span{position:relative;flex:0 0 auto;min-width:0;box-sizing:border-box;border-right:1px solid #a3a9b366;padding:0 .15rem .15rem;isolation:isolate}
+.ks-cut .ks-cut-span:last-child{border-right:0}
+.ks-cut .ks-cut-span.is-selected{background:rgba(128,128,128,.12)}
+.ks-cut .ks-cut-ruler{display:flex;justify-content:space-between;gap:.2rem;align-items:center;height:1.5rem;font-size:.7rem;font-variant-numeric:tabular-nums;padding:.1rem .25rem}
+.ks-cut .ks-cut-clip{display:flex;flex-direction:column;text-align:left;align-items:start;justify-content:center;min-height:46px;width:100%;max-width:100%;box-sizing:border-box;margin:0;padding:.2rem .4rem;border:1px solid #a3a9b3;border-radius:.22rem}
+.ks-cut .ks-cut-clip[aria-pressed=true]{outline-offset:-2px}
+.ks-cut .ks-cut-clip span,.ks-cut .ks-cut-clip small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.ks-cut .ks-cut-clip small{font-size:.7rem}
+.ks-cut .ks-cut-time-row{display:flex;justify-content:space-between;align-items:end;min-height:35px;font-size:.69rem;margin:.15rem 0;cursor:crosshair;background:repeating-linear-gradient(to right,#8291a33d 0 1px,transparent 1px 10%)}
+.ks-cut .ks-cut-cue-row,.ks-cut .ks-cut-note-row{height:48px;position:relative;border-top:1px solid #a3a9b366;overflow:hidden}
+.ks-cut .ks-cut-cue-row small,.ks-cut .ks-cut-note-row small{margin:.6rem .2rem;display:block;opacity:.75}
+.ks-cut .ks-cut-cue-row button{position:absolute;height:44px;box-sizing:border-box;border:1px solid #74669f;background:#e7dff7;color:#2b2342;border-radius:.22rem;margin:1px 0;padding:0 .3rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:3px;font-size:.72rem;outline-offset:-2px}
+.ks-cut .ks-cut-note-row button{position:absolute;height:44px;min-width:28px;margin:1px 0;padding:0 .22rem;transform:translateX(-2px);border:1px solid #bc8135;background:#f7e1be;color:#453012;border-radius:.25rem;outline-offset:-2px}
+.ks-cut .ks-cut-note-row button.is-done{background:#dce8df;border-color:#76917b;color:#23462b}
+.ks-cut .ks-cut-headline{position:absolute;z-index:2;top:0;bottom:0;width:2px;background:#d24243;pointer-events:none}
+.ks-cut .ks-cut-headline::before{content:'';display:block;position:absolute;top:0;left:-4px;width:10px;height:7px;background:#d24243;border-radius:0 0 3px 3px}
+.ks-cut .ks-cut-monitor{width:min(100%,30rem);aspect-ratio:16/9;position:relative;background:#121212;color:#fff;display:grid;align-items:center;min-width:0;overflow:hidden;border-radius:.3rem}
+.ks-cut .ks-cut-monitor video{width:100%;height:100%;max-height:none;object-fit:contain}
+.ks-cut .ks-cut-monitor-caption{position:absolute;bottom:0;left:0;right:0;background:#000c;color:#fff;text-align:center;font-size:clamp(.85rem,2vw,1.15rem);padding:.4rem;max-height:45%;overflow:hidden;overflow-wrap:anywhere;pointer-events:none}
+.ks-cut .ks-cut-monitor-state{position:absolute;inset:0;background:#141414d9;color:#fff;display:grid;place-content:center;text-align:center;padding:.6rem}
+.ks-cut .ks-cut-readout{font-variant-numeric:tabular-nums}
+.ks-cut .ks-cut-rail button:focus-visible,.ks-cut .ks-cut-rail input:focus-visible,.ks-cut .ks-cut-rail select:focus-visible,.ks-cut .ks-cut-multitrack:focus-visible{outline:2px solid #c77c36;outline-offset:-2px}
+@media(max-width:500px){.ks-cut .ks-cut-playhead-controls{gap:.25rem}.ks-cut .ks-cut-playhead-controls input[type=number]{width:6rem}.ks-cut .ks-cut-playhead-readout span:last-child{flex-basis:100%}}
