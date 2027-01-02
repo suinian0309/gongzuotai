@@ -3,6 +3,7 @@ import type {StudioProject} from '../workflows'
 import {storyboardMovements,storyboardShotTypes,totalSeconds} from '../editors/storyboard'
 import {NINE_GRID_CELL_LABELS} from './aidNineGridCameraAngles'
 import {buildDirectorPreview,cameraAngles,directorCategories,directorCategory,directorFieldLabels,directorFieldLimits,directorMissing,directorProject,emptyDirectorForm,localDirectorScript,validateDirectorForm,type DirectorField,type DirectorForm,type DirectorPreview,type DirectorPreviewShot} from './directorModel'
+import WebDirectorExchange from './WebDirectorExchange'
 import './WebDirectorDesk.css'
 
 type Props={onCreateProject:(p:StudioProject)=>boolean;onOpenWorkshop:()=>void}
@@ -91,6 +92,7 @@ export function WebDirectorDesk({onCreateProject,onOpenWorkshop}:Props){
   <section className="kd-dir-panel"><div className="kd-dir-step"><b>03</b><div><h3>剧本编辑</h3><p>每行一个镜头：直接写画面，或使用「画面：…｜旁白：…」格式。明确实际角色、场景、动作和对白。</p></div></div>
    <div className="kd-dir-actions"><button type="button" disabled={!!missing.length} onClick={scriptTemplate}>按简报生成本机规则提纲</button><button type="button" onClick={saveDraft}>手动保留本机表单</button><button type="button" onClick={restoreDraft}>恢复本机表单</button><button type="button" onClick={discardDraft}>删除本机表单副本</button></div>
    <small>未提交表单默认不保存。只有明确同意后才留在此浏览器，其他同设备使用者可能访问；不是站点账号隔离，不含 API Key。</small>
+   <WebDirectorExchange form={form} onApply={p=>{setForm(p.source);setPreview(p);setOffset(0);setAccepted(submitted.current.has(signature(p)));setMessage('已导入 '+p.shots.length+' 镜的结构化分镜，尚未创建项目。请逐镜核对并编辑。')}}/>
    <label className="kd-dir-script">导演剧本 <span>{form.script.length}/{directorFieldLimits.script}</span><textarea aria-label="导演剧本" rows={12} value={form.script} onChange={e=>change({script:e.target.value})} placeholder="画面：主角进入熟悉的场景｜旁白：在此填写真实对白或说明"/></label>
    {!!invalid.length&&<p role="alert" className="kd-dir-warn">输入超限：{invalid.map(k=>directorFieldLabels[k]).join('、')}。请先分拆原文，不会截断。</p>}
    <div className="kd-dir-settings"><label>建议每镜时长（秒）<input aria-label="建议每镜时长" type="number" min=".5" max="30" step=".5" value={form.seconds} onChange={e=>change({seconds:Number(e.target.value)})}/></label>
@@ -98,7 +100,7 @@ export function WebDirectorDesk({onCreateProject,onOpenWorkshop}:Props){
    <button type="button" className="kd-dir-primary" disabled={!!missing.length||!form.script.trim()||!!invalid.length} onClick={split}>按本机规则拆分并预览镜头</button>
    <small>16,000 字 / 100 段上限。原剧本保留；重复处理仅影响镜头表。不使用外部 API、第三方素材、AI 生成或配音。</small>
   </section>
-  {validPreview&&<section className="kd-dir-panel"><div className="kd-dir-step"><b>04</b><div><h3>审阅镜头 · {validPreview.shots.length} 镜 / {totalSeconds(validPreview.shots)} 秒</h3><p>原始拆分来自用户剧本与本机规则；景别、运镜和九宫格机位是可编辑建议，非模型推断。{dup?' 发现 '+dup+' 个完全重复段落，按已确认规则处理。':''}</p></div></div>
+  {validPreview&&<section className="kd-dir-panel"><div className="kd-dir-step"><b>04</b><div><h3>审阅镜头 · {validPreview.shots.length} 镜 / {totalSeconds(validPreview.shots)} 秒</h3><p>{validPreview.origin==='reviewed-import'?'分镜来自手动导入的外部回复；本网站没有运行或验证外部模型。机位、时长与对白仍可逐镜编辑。':'原始拆分来自用户剧本与本机规则；景别、运镜和九宫格机位是可编辑建议，非模型推断。'}{dup?' 发现 '+dup+' 个完全重复段落，按已确认规则处理。':''}</p></div></div>
    <p>机位选项直接使用 AID 开源九宫格机位参数（MIT，非3D模拟）。</p>
    <div className="kd-dir-shot-list">{validPreview.shots.slice(offset,offset+perPage).map((s,i)=>{
       const index=offset+i,update=(patch:Partial<DirectorPreviewShot>)=>editShot(index,patch),labels=['景别','运镜']

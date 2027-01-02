@@ -46,7 +46,7 @@ export type DirectorField=keyof typeof directorFieldLimits
 export const directorFieldLabels:Record<DirectorField,string>={title:'项目名称',audience:'目标受众',goal:'创作目标',subject:'角色 / 核心主体',scene:'场景与环境',detail:'导演专属补问',sources:'素材与授权说明',script:'导演剧本'}
 export const emptyDirectorForm:DirectorForm={category:'product',title:'',audience:'',goal:'',subject:'',scene:'',detail:'',sources:'',script:'',seconds:3,duplicates:'ask'}
 export type DirectorPreviewShot=Shot&{cameraIndex:number}
-export type DirectorPreview={source:DirectorForm;shots:DirectorPreviewShot[];duplicateCount:number}
+export type DirectorPreview={source:DirectorForm;shots:DirectorPreviewShot[];duplicateCount:number;origin?:'reviewed-import'}
 export const directorCategory=(id:string)=>directorCategories.find(c=>c.id===id)
 export function directorMissing(f:DirectorForm,script=true){
  return (Object.keys(directorFieldLimits) as DirectorField[]).filter(k=>(script||k!=='script')&&!f[k].trim()).map(k=>k==='detail'?directorCategory(f.category)?.detailLabel||directorFieldLabels[k]:directorFieldLabels[k])
