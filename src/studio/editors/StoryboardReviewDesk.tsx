@@ -3,6 +3,7 @@ import {downloadEditorFile} from './downloadEditorFile'
 import {frameAt,productionSheet,reviewFrames,reviewGaps,reviewTime} from './storyboardReview'
 import type {Shot} from './storyboard'
 import './storyboardReview.css'
+import AnimaticExport from './AnimaticExport'
 
 export default function StoryboardReview({shots,select}:{shots:Shot[];select:(id:string)=>void}){
  const [visible,setVisible]=useState(false),[playing,setPlaying]=useState(false),[position,setPosition]=useState(0),[notice,setNotice]=useState('')
@@ -42,6 +43,7 @@ export default function StoryboardReview({shots,select}:{shots:Shot[];select:(id
     <button type="button" disabled={f.ordinal===1} onClick={()=>seek(frames[f.ordinal-2].startMs)}>上一镜</button><button type="button" disabled={f.ordinal===frames.length} onClick={()=>seek(frames[f.ordinal].startMs)}>下一镜</button>
     <button type="button" onClick={()=>{setPlaying(false);select(f.shot.id);setNotice('已在下方编辑器定位到镜头 '+f.ordinal+'。')}}>编辑当前镜头</button><button type="button" onClick={deliver}>导出制作交接单</button></div>
    <p>当前镜头：{gaps.length?gaps.join('；'):'已填画面并关联作品'}。已关联作品 {frames.filter(r=>r.shot.clipWorkId).length} / {frames.length} 镜。</p>{notice&&<p role="status">{notice}</p>}
+   <AnimaticExport shots={shots}/>
   </>}
  </details>
 }
