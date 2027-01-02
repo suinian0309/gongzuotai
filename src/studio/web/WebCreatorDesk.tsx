@@ -1,0 +1,114 @@
+import {useEffect,useMemo,useState} from 'react'
+import {ArrowRight,CheckCircle,FilmStrip,FolderOpen,Images,ListBullets,MagnifyingGlass,Plus,SquaresFour,Star,TextT,ClockCounterClockwise,Stack} from '@phosphor-icons/react'
+import {buildWebOrderDraft,estimateModelPrice,filterWebModels,groupWebModels,initialCreatorOptions,kindNames,modelPrice,projectWebCatalog,type CreatorKind,type CreatorOptions,type ModelFilter,type WebCreatorDeskProps,type WebModel} from './webCreatorModel'
+export type {WebModel,WebOrderDraft,WebCreatorDeskProps} from './webCreatorModel'
+export {createDemoWebCatalog} from './webCreatorModel'
+import './webCreatorDesk.css'
+
+const kinds=['image','video','text'] as const
+const kindIcon={image:Images,video:FilmStrip,text:TextT}
+const emptyOptions:CreatorOptions={ratio:'',seconds:'',resolution:''}
+const defaultFilters:ModelFilter={query:'',kind:'all',vendor:'',favoritesOnly:false,availableOnly:false,sort:'catalog'}
+const favoriteKey='kejicode.web-creator.favorites.v1'
+function readFavorites(){
+ try{const raw=JSON.parse(sessionStorage.getItem(favoriteKey)||'[]');return new Set<string>(Array.isArray(raw)?raw.filter((v:unknown)=>typeof v==='string'&&v.length<=180).slice(0,250):[])}catch{return new Set<string>()}
+}
+function Badge({model}:{model:WebModel}){
+ return <span className={'kc-wc-status'+(model.invokable&&model.evidence==='gateway'?' is-live':'')}>{model.evidence==='demo'?(model.invokable?'本机演示':'演示 · 未授权'):model.invokable?'目录已授权':'仅可浏览'}</span>
+}
+const capLabel=(m:WebModel)=>m.capability?.length?m.capability.join(' · '):'未提供能力说明'
+export default function WebCreatorDesk({mode,catalog,onReview,onNavigate,onModeChange}:WebCreatorDeskProps){
+ const models=useMemo(()=>projectWebCatalog(catalog),[catalog])
+ const [tab,setTab]=useState(mode)
+ useEffect(()=>setTab(mode),[mode])
+ const setMode=(view:'create'|'models')=>{setTab(view);onModeChange?.(view)}
+ const [kind,setKind]=useState<CreatorKind>('image'),[vendor,setVendor]=useState(''),[selected,setSelected]=useState('')
+ const [prompt,setPrompt]=useState(''),[opts,setOptions]=useState<CreatorOptions>(emptyOptions),[notice,setNotice]=useState('')
+ const [favorites,setFavorites]=useState(readFavorites),[compared,setCompared]=useState<string[]>([]),[filters,setFilters]=useState(defaultFilters),[layout,setLayout]=useState<'cards'|'list'>('cards')
+ useEffect(()=>{try{sessionStorage.setItem(favoriteKey,JSON.stringify([...favorites].slice(0,250)))}catch{/* local preference only */}},[favorites])
+ const groups=useMemo(()=>groupWebModels(models.filter(m=>m.kind===kind)),[models,kind])
+ const candidates=groups.find(g=>g.vendor===vendor)?.models||[]
+ const chosen=candidates.find(m=>m.id===selected)
+ const estimate=chosen&&estimateModelPrice(chosen,opts.seconds)
+ const vendors=useMemo(()=>groupWebModels(models.filter(m=>filters.kind==='all'||filters.kind===m.kind)),[models,filters.kind])
+ const visible=useMemo(()=>filterWebModels(models,filters,favorites),[models,filters,favorites])
+ const comparison=compared.flatMap(id=>models.find(m=>m.id===id)||[])
+ const patchFilter=(p:Partial<ModelFilter>)=>setFilters(f=>({...f,...p}))
+ const toggleFavorite=(id:string)=>setFavorites(old=>{const next=new Set(old);if(next.has(id))next.delete(id);else if(next.size<250)next.add(id);return next})
+ const toggleCompared=(id:string)=>setCompared(old=>old.includes(id)?old.filter(x=>x!==id):old.length<3?[...old,id]:old)
+ const chooseKind=(k:CreatorKind)=>{if(k===kind)return;setKind(k);setVendor('');setSelected('');setOptions(emptyOptions);setNotice('')}
+ const chooseModel=(model:WebModel)=>{setKind(model.kind);setVendor(model.vendor);setSelected(model.id);setOptions(initialCreatorOptions(model));setNotice('');setMode('create')}
+ const newDraft=()=>{if(prompt.trim()&&!window.confirm('清空当前未确认的提示词并新建本机草稿？'))return;setPrompt('');setSelected('');setVendor('');setOptions(emptyOptions);setNotice('');setMode('create')}
+ let draftError=''
+ try{buildWebOrderDraft(chosen,prompt,opts)}catch(e){draftError=e instanceof Error?e.message:'草稿无效'}
+ const review=()=>{try{onReview(buildWebOrderDraft(chosen,prompt,opts));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
+ const patchOpt=(k:keyof CreatorOptions,v:string)=>{setOptions(old=>({...old,[k]:v}));setNotice('')}
+ const demoCount=models.filter(m=>m.evidence==='demo').length
+ return <section className="kc-wc" aria-label="Web 创作工作台">
+  <aside className="kc-wc-rail" aria-label="创作导航">
+   <button type="button" className="kc-wc-new" onClick={newDraft}><Plus size={18}/><span>新建创作</span></button>
+   <span className="kc-wc-rail-label">创作空间</span>
+   <button type="button" aria-current={tab==='create'?'page':undefined} onClick={()=>setMode('create')}><SquaresFour size={19}/><span>创作台</span></button>
+   <button type="button" aria-current={tab==='models'?'page':undefined} onClick={()=>setMode('models')}><Stack size={19}/><span>模型广场</span></button>
+   <span className="kc-wc-rail-label">我的工作</span>
+   <button type="button" onClick={()=>onNavigate('tasks')}><ClockCounterClockwise size={19}/><span>创作记录</span></button>
+   <button type="button" onClick={()=>onNavigate('assets')}><FolderOpen size={19}/><span>我的素材</span></button>
+   <button type="button" onClick={()=>onNavigate('projects')}><ListBullets size={19}/><span>专业工作流</span></button>
+   <div className="kc-wc-rail-note"><span className="kc-wc-dot"/> 当前为本机创作草稿<small>正式生成需另行核对权限和价格</small></div>
+  </aside>
+  <main className="kc-wc-content">
+   {tab==='create'?<>
+    <header className="kc-wc-title"><div><small>CREATIVE STUDIO</small><h2>让创意进入工作流</h2><p>挑选类型与模型，再确认提示词、规格和计费。</p></div><button type="button" className="kc-wc-secondary" onClick={()=>setMode('models')}>浏览模型广场 <ArrowRight size={17}/></button></header>
+    <div className="kc-wc-create-grid">
+     <section className="kc-wc-sheet">
+      <div className="kc-wc-kind-tabs" aria-label="创作类型">{kinds.map(k=>{const I=kindIcon[k];return <button key={k} type="button" aria-pressed={kind===k} onClick={()=>chooseKind(k)}><I size={19}/>{kindNames[k]}创作</button>})}</div>
+      <div className="kc-wc-step"><span>01</span><div><h3>确定创作模型</h3><small>按厂商分层选择，权限来自当前目录。</small></div></div>
+      <div className="kc-wc-fields kc-wc-pickers"><label>厂商 / 系列<select aria-label="创作厂商" value={groups.some(g=>g.vendor===vendor)?vendor:''} onChange={e=>{setVendor(e.target.value);setSelected('');setOptions(emptyOptions);setNotice('')}}><option value="">选择厂商</option>{groups.map(g=><option key={g.vendor} value={g.vendor}>{g.vendor}（{g.models.length}）</option>)}</select></label>
+       <label>模型<select aria-label="创作模型" value={chosen?.id||''} disabled={!candidates.length} onChange={e=>{const m=candidates.find(v=>v.id===e.target.value);if(m)chooseModel(m);else{setSelected('');setOptions(emptyOptions)}}}><option value="">选择模型</option>{candidates.map(m=><option key={m.id} value={m.id}>{m.label}{!m.invokable?' · 未授权':''}</option>)}</select></label></div>
+      {chosen?<div className="kc-wc-selected"><b>{chosen.label}</b><Badge model={chosen}/><p>{chosen.description||'目录没有提供模型简介。'}</p><small>{capLabel(chosen)}</small></div>:<p className="kc-wc-empty-note">{groups.length?'先选择厂商和模型。':'目录没有此类型的模型，当前不可创建此类任务。'}</p>}
+      <div className="kc-wc-step"><span>02</span><div><h3>描述你的创意</h3><small>提示词会进入待确认草稿，不会立刻生成。</small></div></div>
+      <label className="kc-wc-prompt"><span>创作提示词</span><textarea aria-label="创作提示词" rows={4} value={prompt} maxLength={16000} placeholder={kind==='video'?'例如：清晨的工业厂房，镜头平稳向前，冷色调；保持主体一致。':kind==='image'?'例如：一张简约的科技产品形象海报，干净背景与专业光线。':'例如：为新产品写一份清楚的分段提纲。'} onChange={e=>{setPrompt(e.target.value);setNotice('')}}/><small>{prompt.length} / 16000</small></label>
+      <div className="kc-wc-step"><span>03</span><div><h3>确认输出规格</h3><small>仅列出该模型当前目录明示的规格，不创造缺失参数。</small></div></div>
+      {chosen?<div className="kc-wc-parameters">
+       {chosen.ratios.length>0&&<label>画面比例<select aria-label="画面比例" value={chosen.ratios.includes(opts.ratio)?opts.ratio:''} onChange={e=>patchOpt('ratio',e.target.value)}><option value="">请选择</option>{chosen.ratios.map(r=><option key={r}>{r}</option>)}</select></label>}
+       {chosen.durations.length>0&&<label>片长（秒）<select aria-label="片长" value={chosen.durations.includes(Number(opts.seconds))?opts.seconds:''} onChange={e=>patchOpt('seconds',e.target.value)}><option value="">请选择</option>{chosen.durations.map(d=><option key={d} value={d}>{d} 秒</option>)}</select></label>}
+       {chosen.resolutions.length>0&&<label>分辨率<select aria-label="分辨率" value={chosen.resolutions.includes(opts.resolution)?opts.resolution:''} onChange={e=>patchOpt('resolution',e.target.value)}><option value="">请选择</option>{chosen.resolutions.map(r=><option key={r}>{r}</option>)}</select></label>}
+       {!chosen.ratios.length&&!chosen.durations.length&&!chosen.resolutions.length&&<p className="kc-wc-empty-note">目录未暴露可选输出参数；不会猜测或提交空规格。</p>}
+      </div>:<p className="kc-wc-empty-note">选择模型后展示真实可选参数。</p>}
+      <footer className="kc-wc-footer"><div><small>参考金额 · 最终以确认页为准</small><strong>{estimate??'报价待确认'}</strong>{chosen&&<small>{chosen.evidence==='demo'?'本机演示，不产生真实费用':modelPrice(chosen)||'当前目录未提供可核实价格'}</small>}</div><button type="button" className="kc-wc-primary" disabled={!!draftError} onClick={review}>进入生成确认 <ArrowRight size={18}/></button></footer>
+      {draftError&&<p className="kc-wc-empty-note">{draftError}</p>}{notice&&<p role="status" className="kc-wc-note">{notice}</p>}
+     </section>
+     <aside className="kc-wc-steps"><div className="kc-wc-guide"><div className="kc-wc-guide-mark"><SquaresFour size={24}/></div><h3>从想法到交付</h3><p>每次创作都先经过明确确认，再查看自己的任务和素材。</p><ol>
+      <li><span>1</span><div><b>写好提示词</b><small>主体、构图、动作、风格</small></div></li>
+      <li><span>2</span><div><b>确定规格和费用</b><small>依据当前授权模型与报价</small></div></li>
+      <li><span>3</span><div><b>进入确认与任务记录</b><small>确认后再由正式入口执行</small></div></li>
+     </ol><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('tasks')}>查看创作记录 <ArrowRight size={15}/></button></div><div className="kc-wc-guide kc-wc-compact"><CheckCircle size={22}/><b>不自动发送请求</b><p>模型、报价、授权缺失时不会冒充实时信息；演示目录只用于本地流程。</p></div></aside>
+    </div>
+   </>:<>
+    <header className="kc-wc-title"><div><small>MODEL EXPLORER</small><h2>模型广场</h2><p>搜索、收藏和比较当前目录中的模型，选定后回填创作。</p></div><button type="button" className="kc-wc-secondary" onClick={()=>setMode('create')}>返回创作台 <ArrowRight size={17}/></button></header>
+    <div className="kc-wc-filter">
+     <label className="kc-wc-search"><MagnifyingGlass size={20}/><input aria-label="搜索模型" value={filters.query} placeholder="搜索名称、系列或能力" onChange={e=>patchFilter({query:e.target.value})}/></label>
+     <div className="kc-wc-filter-tabs" aria-label="模型类型">{(['all',...kinds] as const).map(k=><button type="button" key={k} aria-pressed={filters.kind===k} onClick={()=>patchFilter({kind:k,vendor:''})}>{k==='all'?'全部':kindNames[k]}</button>)}</div>
+     <div className="kc-wc-filter-fields"><label>厂商 / 系列<select aria-label="筛选厂商" value={filters.vendor} onChange={e=>patchFilter({vendor:e.target.value})}><option value="">全部厂商</option>{vendors.map(g=><option key={g.vendor}>{g.vendor}</option>)}</select></label>
+      <label>排序<select aria-label="模型排序" value={filters.sort} onChange={e=>patchFilter({sort:e.target.value as ModelFilter['sort']})}><option value="catalog">目录顺序</option><option value="name">名称</option><option value="vendor">厂商</option><option value="authorized">已授权优先</option></select></label>
+      <label className="kc-wc-check"><input type="checkbox" checked={filters.favoritesOnly} onChange={e=>patchFilter({favoritesOnly:e.target.checked})}/>只看收藏</label><label className="kc-wc-check"><input type="checkbox" checked={filters.availableOnly} onChange={e=>patchFilter({availableOnly:e.target.checked})}/>可进入确认</label>
+      <div className="kc-wc-layout-buttons" aria-label="展示方式"><button aria-label="卡片模式" type="button" aria-pressed={layout==='cards'} onClick={()=>setLayout('cards')}><SquaresFour size={19}/></button><button aria-label="列表模式" type="button" aria-pressed={layout==='list'} onClick={()=>setLayout('list')}><ListBullets size={19}/></button></div>
+     </div>
+    </div>
+    <div className="kc-wc-count"><b>{visible.length} 个模型</b><span>{demoCount>0?models.length+' 个目录条目（含 '+demoCount+' 个本机演示）':models.length+' 个当前目录条目'}</span></div>
+    {!!demoCount&&<p className="kc-wc-disclaimer">演示项为原创本机目录，不代表真实模型可用性或站点价格。真实目录未提供近 12 小时性能指标，不生成虚构数字。</p>}
+    {!visible.length?<div className="kc-wc-no-models"><Stack size={34}/><h3>{models.length?'没有匹配的模型':'尚未获得模型目录'}</h3><p>{models.length?'调整搜索词、类型和收藏筛选后重试。':'请由可信站点接入授权目录。此页面不会自行发出网络请求。'}</p>{models.length>0&&<button type="button" className="kc-wc-secondary" onClick={()=>setFilters(defaultFilters)}>清除筛选</button>}</div>:<div className={'kc-wc-model-grid'+(layout==='list'?' is-list':'')}>
+     {visible.map(m=>{const I=kindIcon[m.kind],fav=favorites.has(m.id),compare=compared.includes(m.id);return <article key={m.id} className="kc-wc-model-card">
+      <div className="kc-wc-model-top"><div className={'kc-wc-model-icon kind-'+m.kind}><I size={25}/></div><Badge model={m}/><button type="button" className="kc-wc-star" aria-label={(fav?'取消收藏 ':'收藏 ')+m.label} aria-pressed={fav} onClick={()=>toggleFavorite(m.id)}><Star size={21} weight={fav?'fill':'regular'}/></button></div>
+      <div className="kc-wc-model-heading"><h3>{m.label}</h3><small>{m.vendor} · {kindNames[m.kind]}创作</small></div>
+      <p className="kc-wc-description">{m.description||'目录未提供简介。'}</p>
+      <div className="kc-wc-tags">{m.capability?.slice(0,4).map(c=><span key={c}>{c}</span>)}</div>
+      <dl className="kc-wc-model-specs"><div><dt>规格</dt><dd>{[m.ratios.join(' / '),m.durations.length?m.durations.join('/')+' 秒':'',m.resolutions.join(' / ')].filter(Boolean).join(' · ')||'未提供'}</dd></div><div><dt>{m.evidence==='demo'?'演示参考价':'目录参考价'}</dt><dd>{modelPrice(m)||'未确认'}</dd></div><div><dt>近12h</dt><dd>暂无来源数据</dd></div></dl>
+      <div className="kc-wc-model-actions"><button type="button" className="kc-wc-secondary" aria-pressed={compare} disabled={!compare&&comparison.length>=3} onClick={()=>toggleCompared(m.id)}>{compare?'已加入对比':'加入对比'}</button><button type="button" className="kc-wc-primary" onClick={()=>chooseModel(m)}>{m.invokable?'使用模型':'查看参数'} <ArrowRight size={14}/></button></div>
+     </article>})}
+    </div>}
+    {!!comparison.length&&<section className="kc-wc-compare" aria-label="模型对比"><header><div><h3>规格对比 · {comparison.length}/3</h3><p>依据目录字段展示；不同计费单位不可直接当作同一价格比较。</p></div><button type="button" className="kc-wc-secondary" onClick={()=>setCompared([])}>清空对比</button></header><div className="kc-wc-compare-grid">{comparison.map(m=><article key={m.id}><h4>{m.label}</h4><small>{m.vendor}</small><dl><div><dt>类别</dt><dd>{kindNames[m.kind]}</dd></div><div><dt>来源</dt><dd>{m.evidence==='demo'?'本机演示':'站点目录'}</dd></div><div><dt>调用权限</dt><dd>{m.invokable?'可进入确认':'仅浏览'}</dd></div><div><dt>比例</dt><dd>{m.ratios.join(' / ')||'未提供'}</dd></div><div><dt>时长</dt><dd>{m.durations.length?m.durations.join(' / ')+' 秒':'未提供'}</dd></div><div><dt>分辨率</dt><dd>{m.resolutions.join(' / ')||'未提供'}</dd></div><div><dt>参考价</dt><dd>{modelPrice(m)||'未确认'}</dd></div></dl><button type="button" className="kc-wc-secondary" onClick={()=>chooseModel(m)}>带入创作</button></article>)}</div></section>}
+   </>}
+  </main>
+ </section>
+}
