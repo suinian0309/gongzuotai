@@ -32,7 +32,7 @@ describe('local media role inputs',()=>{
   const unsafe={...picture,name:'private-image-name.png',digest:'a'.repeat(64),file:'private bytes'}
   const d=buildWebOrderDraft(model,'本机合成提示',initialCreatorOptions(model),[],[],[unsafe,start,audio,video])
   expect(d.localRoleInputs).toEqual([picture,start,audio,video])
-  const review=makeReview(d,model,1000,'fixture-review')
+  const review=makeReview(d,model,1000,'00000000-0000-4000-8000-000000000001')
   expect(review.mode).toContain('本机角色核对：普通参考图 1 · 首帧图 1 · 本机参考音频 1 · 本机参考视频 1')
   expect(review.draft.localRoleInputs).toEqual([picture,start,audio,video])
   expect(JSON.stringify(review)).not.toContain('private')
