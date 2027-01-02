@@ -1,0 +1,8 @@
+.kw-shot-draft .kw-shot-draft-grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
+.kw-shot-draft :is(label,select,textarea){min-width:0;max-width:100%;box-sizing:border-box}
+.kw-shot-draft label{display:grid;gap:6px;min-width:0}
+.kw-shot-draft .kw-shot-draft-check{display:flex;gap:8px;align-items:center}
+.kw-shot-draft .kw-shot-draft-full{grid-column:1/-1}
+.kw-shot-draft textarea{resize:vertical;min-height:100px;overflow-wrap:anywhere}
+.kw-shot-draft p{overflow-wrap:anywhere}
+@media(max-width:580px){.kw-shot-draft .kw-shot-draft-grid{grid-template-columns:minmax(0,1fr)}}
