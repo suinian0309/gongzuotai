@@ -14,9 +14,12 @@ public final class StudioActivity extends Activity {
     private WebView web;
     private String base;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
+    private int nextChooserCode=45;
     private static final String ORIGIN="https://appassets.androidplatform.net/";
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if(state!=null)nextChooserCode=state.getInt("nextChooserCode",45);
         try (InputStream in=getAssets().open("endpoint.json")) {
             base=(String)new org.json.JSONTokener(new String(read(in,512),"UTF-8")).nextValue();
             if (!base.matches("https://[A-Za-z0-9.-]+/v1")) throw new IOException("Invalid endpoint");
@@ -66,29 +69,28 @@ public final class StudioActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){
-                if (fileChooserCallback!=null) fileChooserCallback.onReceiveValue(null);
-                fileChooserCallback=callback;
+                int mode=params.getMode();
+                boolean multiple=mode==FileChooserParams.MODE_OPEN_MULTIPLE;
+                if(isDestroyed()||view!=web||!(ORIGIN+"index.html").equals(view.getUrl())||
+                    filePick!=null||pending!=null||
+                    (mode!=FileChooserParams.MODE_OPEN&&!multiple)||params.isCaptureEnabled()){
+                    callback.onReceiveValue(null);return true;
+                }
+                java.util.Set<String> mime=StudioFilePolicy.accepted(params.getAcceptTypes());
+                if(mime.isEmpty()){callback.onReceiveValue(null);message("不支持此文件类型");return true;}
+                // Separate request codes across recreation prevent a stale result from a canceled picker.
+                int code=nextChooserCode++;
+                if(nextChooserCode>60000)nextChooserCode=45;
+                FilePick choice=new FilePick(code,callback,mime,multiple);
+                filePick=choice;
                 android.content.Intent picker=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
                 picker.addCategory(android.content.Intent.CATEGORY_OPENABLE);
-                java.util.LinkedHashSet<String> mime=new java.util.LinkedHashSet<>();
-                for(String accepts:params.getAcceptTypes()){
-                    for(String raw:accepts.split(",")){
-                        String accept=raw.trim().toLowerCase(java.util.Locale.ROOT);
-                        if (accept.equals("image/*")) mime.addAll(java.util.Arrays.asList("image/png","image/jpeg","image/webp"));
-                        else if (accept.equals("image/png") || accept.equals(".png")) mime.add("image/png");
-                        else if (accept.equals("image/jpeg") || accept.equals(".jpg") || accept.equals(".jpeg")) mime.add("image/jpeg");
-                        else if (accept.equals("image/webp") || accept.equals(".webp")) mime.add("image/webp");
-                        else if (accept.equals("application/json") || accept.equals(".json")) mime.add("application/json");
-                        else if (accept.equals("text/plain")) mime.add("text/plain");
-                        else if (accept.equals("text/csv") || accept.equals(".csv")) mime.add("text/csv");
-                    }
-                }
-                if (mime.isEmpty()){fileChooserCallback=null;callback.onReceiveValue(null);message("不支持此文件类型");return true;}
                 picker.setType(mime.size()==1?mime.iterator().next():"*/*");
                 picker.putExtra(android.content.Intent.EXTRA_MIME_TYPES,mime.toArray(new String[0]));
-                picker.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
-                try { startActivityForResult(picker,45); }
-                catch(android.content.ActivityNotFoundException e){fileChooserCallback=null;callback.onReceiveValue(null);message("请安装系统文件管理器");}
+                picker.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE,multiple);
+                picker.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {startActivityForResult(picker,code);}
+                catch(RuntimeException e){finishPick(choice,null,"无法打开系统文件选择器");}
                 return true;
             }
         });
@@ -110,28 +112,84 @@ public final class StudioActivity extends Activity {
                 web.evaluateJavascript("window.studioReply("+JSONObject.quote(error)+",JSON.parse("+JSONObject.quote(value)+"))",null);
         });
     }
-    private ValueCallback<Uri[]> fileChooserCallback;
+    private static final class FilePick {
+        final int code;
+        final ValueCallback<Uri[]> callback;
+        final java.util.Set<String> mime;
+        final boolean multiple;
+        final android.os.CancellationSignal cancel=new android.os.CancellationSignal();
+        boolean handling;
+        FilePick(int code,ValueCallback<Uri[]> callback,java.util.Set<String> mime,boolean multiple){
+            this.code=code;this.callback=callback;this.mime=mime;this.multiple=multiple;
+        }
+    }
+    private FilePick filePick;
+    private void finishPick(FilePick choice,Uri[] selected,String notice){
+        if(filePick!=choice)return;
+        filePick=null;
+        if(!isDestroyed()){
+            choice.callback.onReceiveValue((ORIGIN+"index.html").equals(web.getUrl())?selected:null);
+            if(notice!=null)message(notice);
+        }
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putInt("nextChooserCode",nextChooserCode);
+        super.onSaveInstanceState(state);
+    }
+    private void inspectPick(FilePick choice,Uri uri) throws IOException {
+        if(choice.cancel.isCanceled()||uri==null||!"content".equals(uri.getScheme())||uri.getAuthority()==null||
+            checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=
+                android.content.pm.PackageManager.PERMISSION_GRANTED)throw new IOException("invalid read permission");
+        android.content.ContentResolver resolver=getContentResolver();
+        String name=null;
+        long size=-1;
+        // Size and display name supplied by SAF are hints, never capabilities or filesystem paths.
+        try(android.database.Cursor c=resolver.query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME,android.provider.OpenableColumns.SIZE},null,null,null,choice.cancel)){
+            if(c!=null&&c.moveToFirst()){
+                int n=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                int b=c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                if(n>=0&&!c.isNull(n))name=c.getString(n);
+                if(b>=0&&!c.isNull(b))size=c.getLong(b);
+            }
+        }catch(IllegalArgumentException ignored){/* optional metadata unsupported */}
+        String type=StudioFilePolicy.selectedMime(choice.mime,resolver.getType(uri),name);
+        try(android.content.res.AssetFileDescriptor fd=resolver.openAssetFileDescriptor(uri,"r",choice.cancel)){
+            if(fd==null)throw new IOException("file unavailable");
+            long declared=fd.getLength();
+            long known=Math.max(size,declared);
+            try(InputStream in=fd.createInputStream()){StudioFilePolicy.inspect(in,type,known);}
+        }
+    }
     private String pending;
     private void message(String text){
         android.widget.Toast.makeText(this,text,android.widget.Toast.LENGTH_LONG).show();
     }
     @Override protected void onActivityResult(int code,int result,android.content.Intent data){
         super.onActivityResult(code,result,data);
-        if(code==45){
-            ValueCallback<Uri[]> callback=fileChooserCallback;
-            fileChooserCallback=null;
-            if(callback==null)return;
-            if(result!=RESULT_OK || data==null){callback.onReceiveValue(null);return;}
-            java.util.ArrayList<Uri> values=new java.util.ArrayList<>();
+        if(filePick!=null&&code==filePick.code){
+            FilePick choice=filePick;
+            if(choice.handling)return; // A result is processed at most once.
+            choice.handling=true;
+            if(result!=RESULT_OK||data==null){finishPick(choice,null,null);return;}
+            java.util.LinkedHashSet<Uri> unique=new java.util.LinkedHashSet<>();
             android.content.ClipData selected=data.getClipData();
-            if(selected!=null) {
-                if(selected.getItemCount()>4){callback.onReceiveValue(null);message("最多选择 4 张参考图");return;}
-                for(int i=0;i<selected.getItemCount();i++)values.add(selected.getItemAt(i).getUri());
-            } else if(data.getData()!=null) values.add(data.getData());
-            for(Uri uri:values) {
-                if(uri==null || !"content".equals(uri.getScheme())) {callback.onReceiveValue(null);return;}
-            }
-            callback.onReceiveValue(values.isEmpty()?null:values.toArray(new Uri[0]));
+            try{
+                if(selected!=null){
+                    StudioFilePolicy.validateCount(selected.getItemCount(),choice.multiple);
+                    for(int i=0;i<selected.getItemCount();i++)if(!unique.add(selected.getItemAt(i).getUri()))throw new IOException("duplicate file");
+                }else if(data.getData()!=null)unique.add(data.getData());
+                StudioFilePolicy.validateCount(unique.size(),choice.multiple);
+            }catch(IOException e){finishPick(choice,null,choice.multiple?"最多选择 4 个不同文件":"此处只能选择一个文件");return;}
+            // No persistent grants or app wide storage permission. Inspect on a dedicated thread
+            // so a large local document does not block the UI or a running model request.
+            fileWorker.execute(()->{
+                try{
+                    for(Uri uri:unique)inspectPick(choice,uri);
+                    runOnUiThread(()->finishPick(choice,unique.toArray(new Uri[0]),null));
+                }catch(IOException|RuntimeException e){
+                    runOnUiThread(()->finishPick(choice,null,"文件不可读取、类型不符或超过上限，请重新选择"));
+                }
+            });
             return;
         }
         if(code!=44)return;
@@ -202,7 +260,7 @@ public final class StudioActivity extends Activity {
     public final class Bridge {
         @JavascriptInterface public void saveEditor(String uri,String filename){
             runOnUiThread(()->{
-                if(pending!=null || uri==null || filename==null || uri.length()>48*1024*1024)return;
+                if(pending!=null || filePick!=null || !(ORIGIN+"index.html").equals(web.getUrl()) || uri==null || filename==null || uri.length()>48*1024*1024)return;
                 if(filename.length()>160 || filename.contains("/") || filename.contains("\\") || filename.matches(".*[\\p{Cntrl}].*")){message("文件名无效");return;}
                 int comma=uri.indexOf(',');
                 if(comma<0 || !uri.startsWith("data:") || !uri.substring(0,comma).endsWith(";base64")){message("文件格式无效");return;}
@@ -214,12 +272,12 @@ public final class StudioActivity extends Activity {
                 picker.setType(mime);
                 picker.putExtra(android.content.Intent.EXTRA_TITLE,filename);
                 try{startActivityForResult(picker,44);}
-                catch(android.content.ActivityNotFoundException e){pending=null;message("请安装系统文件管理器");}
+                catch(RuntimeException e){pending=null;message("无法打开系统文件选择器");}
             });
         }
         @JavascriptInterface public void save(String uri){
             runOnUiThread(()->{
-                if(pending!=null || uri==null || uri.length()>48*1024*1024)return;
+                if(pending!=null || filePick!=null || !(ORIGIN+"index.html").equals(web.getUrl()) || uri==null || uri.length()>48*1024*1024)return;
                 String mime,ext;
                 if(uri.startsWith("data:image/png;base64,")){mime="image/png";ext=".png";}
                 else if(uri.startsWith("data:image/jpeg;base64,")){mime="image/jpeg";ext=".jpg";}
@@ -289,7 +347,10 @@ public final class StudioActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
-        if(fileChooserCallback!=null){fileChooserCallback.onReceiveValue(null);fileChooserCallback=null;}
-        worker.shutdownNow();web.destroy();super.onDestroy();
+        if(filePick!=null){
+            FilePick choice=filePick;filePick=null;choice.cancel.cancel();choice.callback.onReceiveValue(null);
+        }
+        pending=null;
+        fileWorker.shutdownNow();worker.shutdownNow();web.destroy();super.onDestroy();
     }
 }

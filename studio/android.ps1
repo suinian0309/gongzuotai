@@ -10,7 +10,7 @@ function Invoke-BuildTool([string]$executable) {
 }
 New-Item -ItemType Directory -Force "$work/classes" | Out-Null
 Copy-Item studio/endpoint.json,LICENSE,THIRD_PARTY_NOTICES.md .artifacts/web -Force
-Invoke-BuildTool javac --release 8 -encoding UTF-8 -classpath $jar -d "$work/classes" studio/StudioActivity.java
+Invoke-BuildTool javac --release 8 -encoding UTF-8 -classpath $jar -d "$work/classes" studio/StudioActivity.java studio/StudioFilePolicy.java
 Invoke-BuildTool jar cf "$work/studio.jar" -C "$work/classes" .
 Invoke-BuildTool "$toolsPath/d8.bat" --min-api 28 --lib $jar --output "$work" "$work/studio.jar"
 Invoke-BuildTool "$toolsPath/aapt.exe" package -f -M studio/AndroidManifest.xml -A .artifacts/web -I $jar -F "$work/base.apk"
