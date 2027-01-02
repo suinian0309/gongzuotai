@@ -11,7 +11,7 @@
 - 整个新目录可搬到另一台机器。进入包目录，先 `node launch.cjs verify`，再 `node launch.cjs serve`（或 `serve 18762` 指定空闲端口、Windows PowerShell `start-preview.ps1`、Linux `sh start-preview.sh`）。默认自动选择回环空闲端口，输出 URL，自行打开；Ctrl+C 停止，不写用户原数据。不需要 node_modules/npm 安装。不要把日志存入包目录。
 - /studio/health 仅报告 local-ready、artifactVerifiedAtStart 和 productionReady=false，不虚称线上服务健康；真正账户、项目、素材、对话/合成媒体缺配置均返回关闭状态。旧 /studio/send 和未知 API 一律 501，无外部 relay；包不含登录适配器、用户库、调用费用、客户端安装包或模型密钥。浏览器入口常驻提示“离线预览包”，HTTP 内容策略限制自动连接至同源（外部文档的明确用户导航不是后台请求）。
 
-实际交付验证：清洁候选执行 `node --test studio/tests/web-offline-release.test.cjs`，会重新构建孤立包、搬到另一目录、两次启动并断开、检查健康、默认关闭/旧中转、许可证，以及文件损坏、缺清单和附加文件时拒绝。测试只用临时目录和保留域名。再对真实已验证包运行 `python studio/tests/web-offline-release.browser.py ABS_DIRECTORY`（STUDIO_BROWSER 指向安装的 Edge/Chromium），检查宽窄屏进入首页、创作、账户、工程、素材及默认关闭；零外部请求或写入。Windows/Linux 可复用同一份包。
+实际交付验证：清洁候选执行 `node --test studio/tests/web-offline-release.test.cjs`，会重新构建孤立包、搬到另一目录、两次启动并断开、检查健康、默认关闭/旧中转、许可证，以及文件损坏、缺清单和附加文件时拒绝。测试只用临时目录和保留域名。再对真实已验证包运行 `python studio/tests/web-offline-release.browser.py ABS_DIRECTORY --wrapper`（STUDIO_BROWSER 指向安装的 Edge/Chromium），检查宽窄屏进入首页、创作、账户、工程、素材及默认关闭；零外部请求或写入。Windows/Linux 可复用同一份包。
 
 ## 生产部署计划只做结构检查，不会连接 real B
 
