@@ -1,8 +1,9 @@
+import {readCutAudio,audioIssues,type CutAudioLane} from './cutAudio'
 /** Local Web editing metadata. No source URLs, raw media bytes, credentials or account IDs here. */
 export type CutSource={name:string;bytes:number;digest:string;durationMs:number}
 export type SubtitleCue={startMs:number;endMs:number;text:string}
 export type CutNote={atMs:number;text:string;done:boolean}
-export type CutTrack={source?:CutSource;inMs:number;cues:SubtitleCue[];notes:CutNote[]}
+export type CutTrack={source?:CutSource;inMs:number;cues:SubtitleCue[];notes:CutNote[];audio?:CutAudioLane[]}
 export type CutShot={id:string;title:string;seconds:number;cutTrack?:CutTrack}
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{}
 const uint=(v:unknown,bound:number)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=bound
@@ -15,8 +16,8 @@ export function readCutTrack(v:unknown):CutTrack|undefined{
  const arr=(val:unknown,n:number)=>Array.isArray(val)?val.slice(0,n).map(obj):[]
  const cues=arr(r.cues,cutLimits.cues).filter(c=>uint(c.startMs,300000)&&uint(c.endMs,300000)&&Number(c.endMs)>Number(c.startMs)&&single(c.text,500)).map(c=>({startMs:Number(c.startMs),endMs:Number(c.endMs),text:single(c.text,500)}))
  const notes=arr(r.notes,cutLimits.notes).filter(c=>uint(c.atMs,300000)&&single(c.text,500)).map(c=>({atMs:Number(c.atMs),text:single(c.text,500),done:c.done===true}))
- const inMs=uint(r.inMs,cutLimits.sourceMs)?Number(r.inMs):0
- return source||cues.length||notes.length?{...(source?{source}:{}),inMs:source?inMs:0,cues,notes}:undefined
+ const inMs=uint(r.inMs,cutLimits.sourceMs)?Number(r.inMs):0,audio=readCutAudio(r.audio)
+ return source||cues.length||notes.length||audio.length?{...(source?{source}:{}),inMs:source?inMs:0,cues,notes,...(audio.length?{audio}:{})}:undefined
 }
 export const blankCut=():CutTrack=>({inMs:0,cues:[],notes:[]})
 export const ms=(shot:CutShot)=>Math.round(shot.seconds*1000)
@@ -45,9 +46,9 @@ export function tracksVtt(shots:CutShot[]):string{
 }
 export function reviewManifest(shots:CutShot[]){
  let offset=0
- return {schema:'kejicode.timeline.review.v1',unit:'ms',durationMs:shots.reduce((n,s)=>n+ms(s),0),audio:'none',method:'hard_cut',shots:shots.map(s=>{
+ return {schema:'kejicode.timeline.review.v1',unit:'ms',durationMs:shots.reduce((n,s)=>n+ms(s),0),audio:shots.some(s=>s.cutTrack?.audio?.length)?'local_manual_dual_lane':'none',method:'hard_cut',shots:shots.map(s=>{
   const duration=ms(s),start=offset;offset+=duration
   const t=s.cutTrack||blankCut()
-  return {id:s.id,title:s.title,startMs:start,endMs:offset,source:t.source?{name:t.source.name,digest:t.source.digest,bytes:t.source.bytes,inMs:t.inMs,outMs:t.inMs+duration}:null,cues:t.cues,notes:t.notes,issues:issues(s)}
+  return {id:s.id,title:s.title,startMs:start,endMs:offset,source:t.source?{name:t.source.name,digest:t.source.digest,bytes:t.source.bytes,inMs:t.inMs,outMs:t.inMs+duration}:null,cues:t.cues,notes:t.notes,...(t.audio?.length?{audio:t.audio,audioIssues:audioIssues(t.audio,duration)}:{}),issues:issues(s)}
  })}
 }

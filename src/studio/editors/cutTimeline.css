@@ -36,3 +36,10 @@
 .ks-cut .ks-cut-readout{font-variant-numeric:tabular-nums}
 .ks-cut .ks-cut-rail button:focus-visible,.ks-cut .ks-cut-rail input:focus-visible,.ks-cut .ks-cut-rail select:focus-visible,.ks-cut .ks-cut-multitrack:focus-visible{outline:2px solid #c77c36;outline-offset:-2px}
 @media(max-width:500px){.ks-cut .ks-cut-playhead-controls{gap:.25rem}.ks-cut .ks-cut-playhead-controls input[type=number]{width:6rem}.ks-cut .ks-cut-playhead-readout span:last-child{flex-basis:100%}}
+.ks-cut .ks-cut-audio-lane{min-width:0;border-top:1px solid #a3a9b366;padding:.55rem 0}
+.ks-cut .ks-cut-audio-lane h4{margin:.3rem 0}
+.ks-cut .ks-cut-audio-lane input,.ks-cut .ks-cut-audio-lane button{min-height:44px}
+.ks-cut .ks-cut-sound-row{height:48px;position:relative;border-top:1px solid #a3a9b366;overflow:hidden}
+.ks-cut .ks-cut-sound-row small{display:block;margin:.6rem .2rem;opacity:.75}
+.ks-cut .ks-cut-sound-row button{position:absolute;height:44px;box-sizing:border-box;margin:1px 0;border:1px solid #74937d;border-radius:.22rem;background:#dbe9dd;color:#24432e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:3px;font-size:.68rem;padding:0 .15rem;outline-offset:-2px}
+.ks-cut .ks-cut-sound-row.ambient button{border-color:#8b879b;background:#e8e5ec;color:#433d4d}

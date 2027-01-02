@@ -1,10 +1,12 @@
 import {useEffect,useRef,useState} from 'react'
 import {cutClock,globalCutHead,type CutHead,type CutSpan} from './cutTimelineHead'
+import {audioLabel,cutAudioKinds} from './cutAudio'
 
 type Target={kind:'cue'|'note';index:number}
 type Props={spans:CutSpan[];head:CutHead;matched:(digest:string)=>boolean;seek:(head:CutHead,target?:Target)=>void}
 export default function CutTimelineRail({spans,head,matched,seek}:Props){
  const span=spans.find(s=>s.shot.id===head.shotId)||spans[0],total=spans[spans.length-1].endMs,current=span.startMs+head.atMs
+ const showAudio=spans.some(s=>s.shot.cutTrack?.audio?.length)
  const [zoom,setZoom]=useState(1),[draft,setDraft]=useState<string|null>(null),[error,setError]=useState('')
  const scroller=useRef<HTMLDivElement>(null),selected=useRef<HTMLDivElement>(null)
  useEffect(()=>{const root=scroller.current,cell=selected.current;if(!root||!cell)return
@@ -21,7 +23,7 @@ export default function CutTimelineRail({spans,head,matched,seek}:Props){
    <label>轨道缩放<select aria-label="轨道缩放" value={zoom} onChange={e=>setZoom(Number(e.target.value))}><option value={1}>标准</option><option value={2}>精细 ×2</option></select></label>
   </div>{error&&<p role="alert">{error}</p>}
   <label>全工程拖动定位<input className="ks-cut-scrubber" type="range" min="0" max={total} step="1" value={current} aria-valuetext={cutClock(current)} onChange={e=>go(Number(e.target.value))}/></label>
-  <div className="ks-cut-rail-legend"><span>素材镜头</span><span>字幕块</span><span>● 审片标记</span></div>
+  <div className="ks-cut-rail-legend"><span>素材镜头</span><span>字幕块</span><span>● 审片标记</span>{showAudio&&<span>配音 / 环境声</span>}</div>
   <div ref={scroller} className="ks-cut-multitrack" role="region" tabIndex={0} aria-label="可横向滚动的多镜头轨道">
    {spans.map(s=>{const {shot,index,startMs,durationMs}=s,track=shot.cutTrack,isSelected=shot.id===head.shotId
     const fraction=(ms:number)=>Math.max(0,Math.min(100,ms/durationMs*100))
@@ -32,6 +34,7 @@ export default function CutTimelineRail({spans,head,matched,seek}:Props){
       <div className="ks-cut-time-row" title="单击本镜头任意位置定位播放头" onClick={e=>{const r=e.currentTarget.getBoundingClientRect();seek({shotId:shot.id,atMs:Math.max(0,Math.min(durationMs,Math.round((e.clientX-r.left)/Math.max(1,r.width)*durationMs)))})}}><span>00</span><span>{(durationMs/1000).toFixed(2)}s</span></div>
       <div className="ks-cut-cue-row">{track?.cues.length?track.cues.map((c,i)=><button type="button" key={i} style={{left:fraction(c.startMs)+'%',width:Math.max(0,fraction(c.endMs)-fraction(c.startMs))+'%'}} title={c.text} aria-label={`轨道编辑字幕：镜头 ${index+1}，${i+1}，${c.text}`} onClick={()=>seek({shotId:shot.id,atMs:Math.min(durationMs,c.startMs)},{kind:'cue',index:i})}>{c.text}</button>):<small>暂无字幕</small>}</div>
       <div className="ks-cut-note-row">{track?.notes.length?track.notes.map((n,i)=><button type="button" key={i} className={n.done?'is-done':''} title={n.text} aria-label={`定位审片标记：镜头 ${index+1}，${i+1}，${n.text}`} style={{left:'min('+fraction(n.atMs)+'%, calc(100% - 28px))'}} onClick={()=>seek({shotId:shot.id,atMs:Math.min(durationMs,n.atMs)},{kind:'note',index:i})}>{n.done?'✓':'●'}</button>):<small>暂无审片标记</small>}</div>
+      {showAudio&&cutAudioKinds.map(kind=>{const lane=track?.audio?.find(a=>a.kind===kind);return <div key={kind} className={'ks-cut-sound-row '+kind}>{lane?<button type="button" title={lane.source.name+' · '+lane.gain+'%'} aria-label={'定位'+audioLabel(kind)+'：镜头 '+(index+1)} style={{left:fraction(lane.atMs)+'%',width:Math.max(0,fraction(lane.atMs+lane.durationMs)-fraction(lane.atMs))+'%'}} onClick={()=>seek({shotId:shot.id,atMs:Math.min(durationMs,lane.atMs)})}>{audioLabel(kind)} {lane.gain}%</button>:<small>暂无{audioLabel(kind)}</small>}</div>})}
       {isSelected&&<div aria-hidden="true" className="ks-cut-headline" style={{left:fraction(head.atMs)+'%'}}/>}
     </div>
    })}
