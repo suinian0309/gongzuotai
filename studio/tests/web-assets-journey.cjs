@@ -11,7 +11,7 @@ function create(origin,dir,shelf=false,study=false){
  fs.writeFileSync(path.join(dir,title),brief);fs.writeFileSync(path.join(dir,art),pixel())
  if(shelf)require('./web-private-asset-shelf.cjs').seed({store,b:binding(),dir,pixel,study});return {dir,binaryReads:[],mutations:[],close:()=>store.close(),newSession:()=>g++,routes:createWebAssetRoutes({origin,sites:[site],store,adapter:{resolveSession:async()=>({state:'authenticated',binding:binding()}),isSessionCurrent:async b=>b.generation===String(g),authorizeAssets:async b=>({binding:b,read:true,write:true})}})}
 }
-async function exercise(args){const {js,t,click,input,select,page,shot,widthCheck,width,vault,until,target,out,exchange,reload}=args;if(args.study)return require('./web-private-clip-study.cjs').exercise(args);if(args.shelf)return require('./web-private-asset-shelf.cjs').exercise(args)
+async function exercise(args){const {js,t,click,input,select,page,shot,widthCheck,width,vault,until,target,out,exchange,reload}=args;if(args.pack)return require('./web-private-assets-export.cjs').exercise(args);if(args.study)return require('./web-private-clip-study.cjs').exercise(args);if(args.shelf)return require('./web-private-asset-shelf.cjs').exercise(args)
  await t('我的私有素材');await click('读取我的私有素材');await t('已读取本人素材目录')
  const choose=async name=>{const id=await until(()=>js('Array.from(document.querySelector("[aria-label=选择账户素材]").options).find(e=>e.text.includes('+JSON.stringify(name)+'))?.value'),name);await select('选择账户素材',id)}
  if(width===1280){
