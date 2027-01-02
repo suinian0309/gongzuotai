@@ -9,8 +9,68 @@ const REDIRECT='http://127.0.0.1:48151/oauth/callback'
 const CALLBACK_PATH='/oauth/callback'
 const CALLBACK_HOST='127.0.0.1:48151'
 const SCOPES=['profile','balance:read','usage:read']
+const LEVELS={profile:SCOPES,catalog:[...SCOPES,'models:read'],specs:[...SCOPES,'models:read','media:read'],quote:[...SCOPES,'models:read','media:read','media:quote']}
+const BASE='/api/v1/app-oauth/',MODELS='/v1/models'
+const groupId=x=>Number.isSafeInteger(x)&&x>0
+const modelId=x=>typeof x==='string'&&x.length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x)&&x.trim()===x
+const check=(ok,msg='站点目录数据不符合约定')=>{if(!ok)throw Error(msg)}
+const unwrap=o=>{check(o?.code===0&&o.data&&typeof o.data==='object');return o.data}
+function catalogView(){
+ return {generation:0,groups:new Set(),models:new Map(),specs:new Map(),canRead:false,canQuote:false}
+}
+async function catalogQuery(q,current,request,live){
+ check(q&&typeof q==='object'&&!Array.isArray(q),'无效的目录请求')
+ const keys={groups:['kind'],models:['kind','groupId'],spec:['kind','groupId','model'],quote:['kind','groupId','model','seconds','resolution']}
+ check(Object.hasOwn(keys,q.kind)&&Object.keys(q).length===keys[q.kind].length&&keys[q.kind].every(k=>Object.hasOwn(q,k)),'不支持的目录操作')
+ check(current&&live()&&current.level!=='profile','请先明确授权模型目录')
+ const c=current.catalog,gen=++c.generation
+ const read=async(path,group,params)=>{
+   const o=await request(path,{token:current.token,group,params})
+   check(live()&&gen===c.generation,'会话或目录选择已改变，请重新查询')
+   return o
+ }
+ if(q.kind==='groups'){
+   c.groups.clear();c.models.clear();c.specs.clear();c.canRead=false;c.canQuote=false
+   const d=unwrap(await read(BASE+'groups'))
+   check(d.model_catalog_path===MODELS&&d.group_header==='X-KejiCode-Group'&&Array.isArray(d.groups)&&d.groups.length<=1000)
+   const ids=new Set(),groups=d.groups.map(g=>{
+     check(groupId(g?.id)&&!ids.has(g.id)&&typeof g.name==='string');ids.add(g.id)
+     return {id:g.id,name:boundedText(g.name)||String(g.id),default:g.default===true,protocol:boundedText(g.protocol,80),billingMode:boundedText(g.billing_mode,60)}
+   })
+   c.groups=ids;c.canRead=['specs','quote'].includes(current.level)&&d.media_read===true&&d.media_spec_path===BASE+'media-specs'
+   c.canQuote=c.canRead&&current.level==='quote'&&d.media_quote===true&&d.media_quote_path===BASE+'media-quote'
+   return {groups,canRead:c.canRead,canQuote:c.canQuote}
+ }
+ check(groupId(q.groupId)&&c.groups.has(q.groupId),'请先选择已授权分组')
+ if(q.kind==='models'){
+   c.models.delete(q.groupId);c.specs.clear()
+   const d=await read(MODELS,q.groupId)
+   check(d?.object==='list'&&Array.isArray(d.data)&&d.data.length<=5000)
+   const ids=new Set();for(const m of d.data){check(modelId(m?.id)&&!ids.has(m.id));ids.add(m.id)}
+   c.models.set(q.groupId,ids);return {models:[...ids]}
+ }
+ check(modelId(q.model)&&c.models.get(q.groupId)?.has(q.model),'请选择本组实际返回的模型')
+ check(c.canRead,'当前授权没有媒体规格权限')
+ const key=JSON.stringify([q.groupId,q.model]),params={model:q.model}
+ if(q.kind==='spec'){
+   c.specs.delete(key)
+   const d=unwrap(await read(BASE+'media-specs',q.groupId,params))
+   check(d.group_id===q.groupId&&d.model===q.model&&d.media_type==='video'&&d.pricing_unit==='per_clip'&&d.submission_authorized===false&&
+     [d.min_seconds,d.max_seconds,d.step_seconds].every(x=>Number.isSafeInteger(x)&&x>0&&x<=86400)&&d.min_seconds<=d.max_seconds&&
+     typeof d.explicit_resolution_required==='boolean'&&['720p','1080p'].includes(d.resolution))
+   const v={minSeconds:d.min_seconds,maxSeconds:d.max_seconds,stepSeconds:d.step_seconds,resolution:d.resolution,explicitResolution:d.explicit_resolution_required}
+   c.specs.set(key,v);return v
+ }
+ check(c.canQuote,'当前授权没有报价权限')
+ const s=c.specs.get(key);check(s&&Number.isSafeInteger(q.seconds)&&q.seconds>=s.minSeconds&&q.seconds<=s.maxSeconds&&(q.seconds-s.minSeconds)%s.stepSeconds===0&&q.resolution===s.resolution,'请先按当前模型规格选择参数')
+ const d=unwrap(await read(BASE+'media-quote',q.groupId,{...params,seconds:String(q.seconds),resolution:q.resolution}))
+ check(d.group_id===q.groupId&&d.model===q.model&&d.seconds===q.seconds&&d.resolution===q.resolution&&d.pricing_unit==='per_clip'&&
+   typeof d.amount==='string'&&/^(?:0|[1-9][0-9]{0,14})\.[0-9]{8}$/.test(d.amount)&&/[1-9]/.test(d.amount)&&d.currency==='USD'&&
+   safeDate(d.quoted_at)&&d.snapshot_only===true&&d.requires_confirmation===true&&d.submission_authorized===false)
+ return {amount:d.amount,currency:'USD',quotedAt:d.quoted_at}
+}
 const LOGIN_TIMEOUT=180000,REQUEST_TIMEOUT=15000,MAX_JSON_BYTES=128*1024
-const CHANNELS=['studio:account-login','studio:account-profile','studio:account-logout']
+const CHANNELS=['studio:account-login','studio:account-profile','studio:account-logout','studio:account-catalog']
 const tokenText=t=>typeof t==='string'&&/^aat\.[A-Za-z0-9_-]{43}$/.test(t)
 const boundedText=(s,max=120)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,'').slice(0,max):''
 const isDecimal=x=>typeof x==='string'&&/^-?(?:0|[1-9]\d{0,14})(?:\.\d{1,18})?$/.test(x)
@@ -90,7 +150,7 @@ function callback(access,openExternal){
     server.listen(48151,'127.0.0.1',()=>{
       if(done||signal.aborted)return
       const query=new URLSearchParams({response_type:'code',client_id:CLIENT,redirect_uri:REDIRECT,
-        state,scope:SCOPES.join(' '),code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')})
+        state,scope:access.scopes.join(' '),code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')})
       Promise.resolve().then(()=>openExternal(B+'/app-oauth/authorize?'+query.toString())).catch(()=>finish(Error('无法打开系统浏览器')))
     })
   })
@@ -101,15 +161,16 @@ function registerAccountIpc({ipcMain,win,origin,shell}){
   const exactRenderer=(event)=>{
     if(disposed||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==origin)throw Error('无效请求来源')
   }
-  async function request(path,{method='GET',form,token,signal}={}){
-    if(!['/api/v1/app-oauth/token','/api/v1/app-oauth/revoke','/api/v1/app-oauth/me','/api/v1/app-oauth/usage'].includes(path))throw Error('Unexpected OAuth path')
+  async function request(path,{method='GET',form,token,signal,group,params}={}){
+    if(!['/api/v1/app-oauth/token','/api/v1/app-oauth/revoke','/api/v1/app-oauth/me','/api/v1/app-oauth/usage',BASE+'groups',MODELS,BASE+'media-specs',BASE+'media-quote'].includes(path))throw Error('Unexpected OAuth path')
     const headers={Accept:'application/json'}
+    if(group!==undefined){check(groupId(group));headers['X-KejiCode-Group']=String(group)}
     if(form)headers['Content-Type']='application/x-www-form-urlencoded'
     if(token)headers.Authorization='Bearer '+token
     const timeout=AbortSignal.timeout(REQUEST_TIMEOUT)
     let res
     try{
-      res=await fetch(B+path,{method,headers,body:form?new URLSearchParams(form):undefined,redirect:'error',
+      res=await fetch(B+path+(params?'?'+new URLSearchParams(params):''),{method,headers,body:form?new URLSearchParams(form):undefined,redirect:'error',
         cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout})
     }catch{throw Error('测试站账户服务连接失败或超时')}
     if(!res.ok){
@@ -130,27 +191,28 @@ function registerAccountIpc({ipcMain,win,origin,shell}){
       ])
       if(current!==session||disposed)return noSession()
       if(me?.code!==0||usage?.code!==0)throw Error('测试站账户数据不可用')
-      return publicProfile(me.data,usage.data,current.expiresAt)
+      return {...publicProfile(me.data,usage.data,current.expiresAt),catalogAccess:current.level}
     }catch(err){if(err?.status===401&&current===session)session=null;throw err}
   }
-  async function login(){
+  async function login(level="profile"){
+    check(typeof level==='string'&&Object.hasOwn(LEVELS,level),'不支持的授权范围');const scopes=LEVELS[level]
     if(flow)throw Error('已有登录授权正在进行，请先取消或完成')
-    if(session&&Date.now()<session.expiresAt)return profile(session)
+    if(session&&Date.now()<session.expiresAt){check(session.level===level,'更改授权范围需先退出并重新同意');return profile(session)}
     session=null
     const controller=new AbortController()
     const attempt={controller}
     flow=attempt
     try{
       const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url')
-      const code=await callback({state,verifier,signal:controller.signal},url=>shell.openExternal(url))
+      const code=await callback({state,verifier,scopes,signal:controller.signal},url=>shell.openExternal(url))
       if(controller.signal.aborted||disposed||flow!==attempt)throw Error('授权已取消')
       const t=await request('/api/v1/app-oauth/token',{method:'POST',form:{client_id:CLIENT,grant_type:'authorization_code',
         code,redirect_uri:REDIRECT,code_verifier:verifier},signal:controller.signal})
       if(controller.signal.aborted||disposed||flow!==attempt)throw Error('授权已取消')
       if(!t||!tokenText(t.access_token)||String(t.token_type).toLowerCase()!=='bearer'||!Number.isFinite(t.expires_in)||t.expires_in<=0||t.expires_in>3600)throw Error('测试站 OAuth 令牌格式异常')
       const granted=new Set(typeof t.scope==='string'?t.scope.split(/\s+/).filter(Boolean):[])
-      if(granted.size!==SCOPES.length||!SCOPES.every(s=>granted.has(s)))throw Error('测试站未返回预期的只读账户权限')
-      const current={token:t.access_token,expiresAt:Date.now()+Math.floor(t.expires_in*1000)}
+      if(granted.size!==scopes.length||!scopes.every(s=>granted.has(s)))throw Error('测试站未返回预期的只读账户权限')
+      const current={level,catalog:catalogView(),token:t.access_token,expiresAt:Date.now()+Math.floor(t.expires_in*1000)}
       session=current
       try{return await profile(current)}catch(err){if(session===current)session=null;throw err}
     }finally{if(flow===attempt)flow=null}
@@ -164,9 +226,14 @@ function registerAccountIpc({ipcMain,win,origin,shell}){
       return {...noSession(),remoteRevoked:true}
     }catch{return {...noSession(),remoteRevoked:false}}
   }
-  ipcMain.handle(CHANNELS[0],event=>{exactRenderer(event);return login()})
+  ipcMain.handle(CHANNELS[0],(event,level)=>{exactRenderer(event);return login(level)})
   ipcMain.handle(CHANNELS[1],event=>{exactRenderer(event);return profile(session)})
   ipcMain.handle(CHANNELS[2],event=>{exactRenderer(event);return logout()})
+  ipcMain.handle(CHANNELS[3],async(event,q)=>{
+    exactRenderer(event);const current=session
+    try{return await catalogQuery(q,current,request,()=>!!current&&session===current&&!disposed&&Date.now()<current.expiresAt)}
+    catch(e){if(e?.status===401&&session===current)session=null;throw e}
+  })
   const dispose=()=>{
     if(disposed)return
     disposed=true;if(flow){flow.controller.abort();flow=null}session=null
