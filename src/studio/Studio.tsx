@@ -5,6 +5,7 @@ import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspac
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
 import type {WebRoute} from './web/webRoutes'
 const WebStudioSurface=lazy(()=>import('./web/WebStudioSurface').then(x=>({default:x.WebStudioSurface})))
+import {applyProjectArchive,type ProjectArchive} from './ProjectTransfer'
 import {ProjectTransferPanel} from './ProjectTransferPanel'
 import {projectForCatalog} from './catalogProject'
 import {useDraftRecovery,DraftRecoveryPanel} from './DraftRecovery'
@@ -688,5 +689,14 @@ export function Studio({send,legacy,workspaceHost,accountHost,webSurface=false}:
     if(r==='drama'){const existing=projects.find(p=>p.type==='video');setActiveId(existing?.id||'')}
     open(target)
   }
-  return webSurface?<Suspense fallback={<div role="status">正在打开创作空间…</div>}><WebStudioSurface workspace={{works,projects,logs,task,batchQueue}} existing={nativeView} onTool={navigateWebTool} onOpenProject={id=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||!live.current.projects.some(p=>p.id===id))return false;setActiveId(id);return true}} onProject={p=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||busy||live.current.projects.length>=maxProjects)return false;const next=[p,...live.current.projects];live.current={...live.current,projects:next};setProjects(next);setActiveId(p.id);return true}}/></Suspense>:nativeView
+  async function restoreWebProject(archive:ProjectArchive){
+    if(!webSurface||!loaded||!storageReady||hostBlocked.current||locked.current||busy||batchRunning||batchPolling||tracking||live.current.task)throw Error('请在本机工作区可写且空闲时恢复。')
+    locked.current=true;wait(true)
+    try{const before=live.current,result=applyProjectArchive({...before,batchQueue:queueRef.current},archive,'copy')
+      if(!result.receipt||!historyWorkspaceFits(result.workspace))throw Error('本机空间不足，原工程未变。')
+      await persistWorkspace(result.workspace);live.current={...before,works:result.workspace.works,projects:result.workspace.projects}
+      save(result.workspace.works);setProjects(result.workspace.projects);setActiveId(result.receipt.project.id)
+    }finally{locked.current=false;wait(false)}
+  }
+  return webSurface?<Suspense fallback={<div role="status">正在打开创作空间…</div>}><WebStudioSurface onRestore={restoreWebProject} workspace={{works,projects,logs,task,batchQueue}} existing={nativeView} onTool={navigateWebTool} onOpenProject={id=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||!live.current.projects.some(p=>p.id===id))return false;setActiveId(id);return true}} onProject={p=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||busy||live.current.projects.length>=maxProjects)return false;const next=[p,...live.current.projects];live.current={...live.current,projects:next};setProjects(next);setActiveId(p.id);return true}}/></Suspense>:nativeView
 }

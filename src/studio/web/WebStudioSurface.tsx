@@ -16,12 +16,13 @@ const WebSkills=lazy(()=>import('./WebSkillLibrary').then(x=>({default:x.WebSkil
 const WebCreator=lazy(()=>import('./WebCreatorDesk'))
 const WebCanvas=lazy(()=>import('./WebCanvasDesk').then(x=>({default:x.WebCanvasDesk})))
 const WebDirector=lazy(()=>import('./WebDirectorDesk').then(x=>({default:x.WebDirectorDesk})))
+const WebProjectVault=lazy(()=>import('./WebProjectVault').then(x=>({default:x.WebProjectVault})))
 const WebAccount=lazy(()=>import('./WebAccountSurface').then(x=>({default:x.WebAccountSurface})))
-type Props={workspace:Workspace;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
+type Props={workspace:Workspace;onRestore:(a:import('../ProjectTransfer').ProjectArchive)=>Promise<void>;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
 const navbar:WebRoute[]=['home','create','drama','canvas','models','projects','assets','tasks']
 function sessionDemo(){try{return sessionStorage.getItem('kc.web.preview.mode.v1')==='on'}catch{return false}}
 function themeOf(){try{return localStorage.getItem('kc.web.appearance.v1')==='dark'?'dark':'light'}catch{return 'light'}}
-export function WebStudioSurface({workspace,onTool,onProject,onOpenProject,existing}:Props){
+export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenProject,existing}:Props){
  const [route,change]=useState<WebRoute>(()=>readWebRoute(location.hash)),[mobile,menu]=useState(false),[theme,themes]=useState(themeOf),[ann,announcements]=useState(false)
  const [demo,toggle]=useState(sessionDemo),[review,setReview]=useState<RehearsalReview>(),[error,message]=useState(''),[revision,rev]=useState(0)
  const [models,setCatalog]=useState<import('./WebCreatorDesk').WebModel[]>([]),[prefill,refill]=useState<{id:string;text:string}>()
@@ -53,6 +54,7 @@ export function WebStudioSurface({workspace,onTool,onProject,onOpenProject,exist
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}
  {legacy&&route!=='drama'&&<div className="kw-existing">{existing}</div>}
+ {route==='projects'&&<Suspense fallback={<p>正在打开账户工程…</p>}><WebProjectVault workspace={workspace} onRestore={onRestore}/></Suspense>}
  {error&&<p className="kw-alert" role="alert">{error}</p>}
  {review&&<WebReviewDialog value={review} error={error} cancel={()=>{setReview(undefined);message('')}} confirm={confirm}/>}</ErrorBoundary></div>
  <footer className="kw-footer"><b>KejiCode Studio</b><div>{(['help','skills','inspiration','profile','tasks'] as const).map(r=><a key={r} href={'#/'+r}>{webLabels[r]}</a>)}</div></footer></div>

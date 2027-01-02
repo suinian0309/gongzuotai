@@ -205,4 +205,4 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
   }
  }
 }
-module.exports={PROFILE_PATH,createWebAccountRoutes}
+module.exports={PROFILE_PATH,createWebAccountRoutes,webSession:{canonicalOrigin,siteOf,bindingOf,sameSite,sameBinding,requestAllowed,bounded,send}}
