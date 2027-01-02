@@ -1,0 +1,9 @@
+.kc-studio .kc-brief{border:1px solid #dfe3df;border-radius:16px;padding:20px;margin:20px 0;background:var(--kc-card,#fff);color:inherit}
+.kc-studio .kc-brief-head,.kc-studio .kc-brief-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.kc-studio .kc-brief small{font-size:10px;letter-spacing:.13em;color:#586656}
+.kc-studio .kc-brief h3{margin:4px 0;font-size:20px}.kc-studio .kc-brief p{margin:5px 0 9px;line-height:1.5;font-size:13px;color:#555}
+.kc-studio .kc-brief button{min-height:44px;border:1px solid #c7cdc7;border-radius:9px;padding:7px 13px;background:#fff;color:#182019;cursor:pointer}
+.kc-studio .kc-brief button:disabled{opacity:.5;cursor:not-allowed}.kc-studio .kc-brief button:focus-visible,.kc-studio .kc-brief :is(select,input,textarea):focus-visible{outline:2px solid #316a45;outline-offset:2px}
+.kc-studio .kc-brief-body{display:grid;gap:10px;margin-top:16px;max-width:780px}.kc-studio .kc-brief label{display:grid;gap:5px;font-size:13px}
+.kc-studio .kc-brief :is(select,input,textarea){min-height:42px;box-sizing:border-box;width:100%;padding:9px;border:1px solid #cbd3cb;border-radius:8px;background:#fff;color:#162218;font:inherit}.kc-studio .kc-brief textarea{resize:vertical}
+.kc-studio .kc-brief .kc-brief-example{justify-self:start}.kc-studio .kc-brief .kc-brief-actions{justify-content:flex-start}.kc-studio .kc-brief-actions button:last-child{background:#25392a;color:#fff}.kc-studio .kc-brief pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7f5;padding:12px;border-radius:8px}

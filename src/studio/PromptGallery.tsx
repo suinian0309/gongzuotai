@@ -222,7 +222,7 @@ export function PromptGallery({onApply,onClose,hostCatalog=false}:{onApply:(prom
       <div><h2>灵感工作台 · 提示词库</h2><small>分类发现、变量编辑、收藏与本地导入；不会自动生成或扣费。</small></div><button type="button" onClick={onClose}>关闭</button>
     </header>
     <div role="group" aria-label="提示词来源" style={{...rowStyle,margin:'14px 0'}}>
-      {(['prompts','gpt-image-2','prompt-gallery'] as const).map(s=><button key={s} type="button" aria-pressed={s===source} className={s===source?'sel':''} onClick={()=>choose(s)}>{labels[s]}</button>)}
+      {(['prompts','gpt-image-2','prompt-gallery'] as const).map(s=><button key={s} type="button" aria-pressed={s===source} className={s===source?'sel':''} onClick={()=>choose(s)}>{hostCatalog||s==='prompt-gallery'?labels[s]:s==='prompts'?'Studio 创作示例':'Studio 视觉示例'}</button>)}
     </div>
     {storageWarning&&<p role="alert">{storageWarning}</p>}
     {source==='prompt-gallery'&&<section style={panelStyle}>

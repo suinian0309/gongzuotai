@@ -1,0 +1,12 @@
+import {useState} from 'react'
+import {briefExamples,briefLimits,emptyBrief,formatBrief,projectFromBrief,type CreativeBrief} from './brief'
+import {workflowTemplates,type StudioProject} from './workflows'
+import './brief.css'
+type Props={disabled:boolean;onCreate:(p:StudioProject)=>boolean}
+const labels={title:'项目名称',audience:'目标受众',goal:'创作目标',deliverable:'交付要求',sources:'资料与授权说明'}
+export function BriefDesk({disabled,onCreate}:Props){
+  const [b,set]=useState<CreativeBrief>({...emptyBrief}),[error,err]=useState(''),[preview,show]=useState(false),[expanded,toggle]=useState(false)
+  const change=(k:keyof CreativeBrief,v:string)=>{set(x=>({...x,[k]:v}));err('');show(false)}
+  const run=(commit:boolean)=>{try{if(commit){if(onCreate(projectFromBrief(b))){set({...emptyBrief});show(false);toggle(false)}}else{formatBrief(b);show(true)}err('')}catch(e){err(e instanceof Error?e.message:'简报未完成')}}
+  return <section className="kc-brief" aria-label="创作简报"><div className="kc-brief-head"><div><small>CREATIVE BRIEF</small><h3>从创作简报开工</h3><p>写清给谁看、要交付什么，让每个工坊步骤带着同一份要求。</p></div><button aria-expanded={expanded} onClick={()=>toggle(!expanded)}>{expanded?'收起简报':'填写创作简报'}</button></div>{expanded&&<div className="kc-brief-body"><label>目标工坊<select value={b.type} onChange={e=>change('type',e.target.value)}>{workflowTemplates.map(x=><option key={x.type} value={x.type}>{x.title}</option>)}</select></label>{briefExamples[b.type]&&<button className="kc-brief-example" onClick={()=>{if(Object.keys(labels).some(k=>b[k as keyof CreativeBrief].trim())&&!window.confirm('用示例替换当前简报？已有项目不受影响。'))return;set({...emptyBrief,type:b.type,...briefExamples[b.type]});err('');show(false)}}>填入可编辑示例</button>}{(Object.keys(labels) as (keyof typeof labels)[]).map(k=><label key={k}>{labels[k]}{(k==='title'||k==='goal'||k==='audience')?'（必填）':'（选填）'}{k==='title'||k==='audience'?<input maxLength={briefLimits[k]} value={b[k]} onChange={e=>change(k,e.target.value)}/>:<textarea rows={k==='sources'?3:2} maxLength={briefLimits[k]} value={b[k]} onChange={e=>change(k,e.target.value)} placeholder={k==='sources'?'写来源或授权情况；不自动访问网址':undefined}/>}</label>)}<p>仅在本机创建项目，不调用模型、不上传资料、不扣费。</p><div className="kc-brief-actions"><button onClick={()=>run(false)}>预览简报</button><button disabled={disabled} onClick={()=>run(true)}>按简报建立项目</button></div>{error&&<p role="alert">{error}</p>}{preview&&<pre>{formatBrief(b)}</pre>}</div>}</section>
+}

@@ -3,6 +3,7 @@ import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,F
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
 import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,normalizeWorkspace,type Workspace,type WorkspaceHostTransport,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
+import {BriefDesk} from './BriefDesk'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {VideoControls,WritingDesk} from './CreationTools'
 import {defaultVideo,imageBody,videoBody} from './creation'
@@ -535,6 +536,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       <h1>{['追光，去雪峰之巅','驶向蔚蓝海岸','打造云朵舞台'][hero]}</h1>
       <p>创作图片、视频和文字，或从精选模板开始。</p><div className="kc-hero-actions"><button onClick={()=>open(1)}>开始创作 <ArrowRight/></button> <button onClick={()=>apply(featured[hero])}>使用提示词 <ArrowRight/></button></div></div>
       <aside>{featured.map((i,j)=><button aria-label={presets[i][0]} key={i} className={hero===j?'sel':''} onClick={()=>slide(j)}/>)}</aside></section>
+      <BriefDesk disabled={!loaded||busy||projects.length>=maxProjects} onCreate={p=>{if(!loaded||busy||projects.length>=maxProjects){say('项目暂不可写或数量已达上限');return false}setProjects(old=>[p,...old]);setActiveId(p.id);open(6);say('已按简报创建项目，各阶段已带入交付要求');return true}}/>
       <div className="ks-section-head"><h2>开始创作</h2><button disabled={!loaded} onClick={()=>open(6)}><Plus/>新建项目</button></div>
       <div className="kc-launch">{[{page:1,title:'图片生成',copy:'从提示词或参考图开始',art:2},{page:2,title:'视频生成',copy:'写下镜头里的动作与运镜',art:3},{page:3,title:'写作编辑',copy:'撰写正文，检查表达',art:5},{page:0,title:'提示词中心',copy:'挑选灵感，编辑后使用',art:4}].map(t=>
         <button key={t.title} onClick={()=>t.page?open(t.page):galleryOpen()}><Artwork index={t.art}/><span><b>{t.title}</b><small>{t.copy}</small></span><ArrowRight/></button>)}</div>
