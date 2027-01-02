@@ -1,6 +1,7 @@
 // Model grouping follows the original repository's MIT GroupedModelPicker:
 // one vendor/group -> models. This adapter does not reuse backend settings
 // or fetch/widen authorization; only the supplied, projected catalog is used.
+import type {Work} from '../workspace'
 import {selectedLocalReferences,type WebReferenceAsset,type WebLocalReference} from './webPromptTools'
 export type {WebReferenceAsset,WebLocalReference} from './webPromptTools'
 export type ModelDurationRange={min:number;max:number;step:number}
@@ -24,6 +25,8 @@ export type WebCreatorDeskProps={
  onModeChange?:(mode:'create'|'models')=>void
  prefill?:{id:string;text:string}
  assets?:readonly WebReferenceAsset[]
+ imageWorks?:readonly Work[]
+ onSaveImageWork?:(w:Work)=>Promise<void>
 }
 export type CreatorKind=WebModel['kind']
 export type ModelFilter={query:string;kind:'all'|CreatorKind;vendor:string;groupId?:number;favoritesOnly:boolean;availableOnly:boolean;verifiedOnly?:boolean;referenceFilter?:'all'|'known'|'start'|'end';sort:'catalog'|'name'|'vendor'|'authorized'}

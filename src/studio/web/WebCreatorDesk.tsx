@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react'
 import {ArrowRight,CheckCircle,FilmStrip,FolderOpen,Images,ListBullets,MagnifyingGlass,Plus,SquaresFour,Star,TextT,ClockCounterClockwise,Stack,Monitor} from '@phosphor-icons/react'
 import {buildWebOrderDraft,estimateModelPrice,filterWebModels,groupWebModels,initialCreatorOptions,kindNames,modelPrice,projectWebCatalog,validCreatorPrefill,type CreatorKind,type CreatorOptions,type ModelFilter,type WebCreatorDeskProps,type WebModel} from './webCreatorModel'
 export type {WebModel,WebOrderDraft,WebCreatorDeskProps,WebCreatorRoute,WebLocalReference,WebReferenceAsset} from './webCreatorModel'
@@ -6,11 +6,13 @@ import {useWebAuthorizedCatalog} from './useWebAuthorizedCatalog'
 import WebPromptToolbar from './WebPromptToolbar'
 import WebModelSpecifications from './WebModelSpecifications'
 import {WebMediaPreflight} from './WebMediaPreflightPanel'
-import type {WebLocalReference} from './webPromptTools'
+import {addLocalReference,insertLocalMarker,referenceNumbers,type WebLocalReference} from './webPromptTools'
+import type {Work} from '../workspace'
 export {createDemoWebCatalog} from './webCreatorModel'
 import './webCreatorDesk.css'
 import './webAuthorizedCatalog.css'
 
+const WebImageWorkshop=lazy(()=>import('./WebImageWorkshop'))
 const kinds=['image','video','text'] as const
 const allMarketKinds=['all',...kinds,'unknown'] as const
 const kindIcon={image:Images,video:FilmStrip,text:TextT,unknown:Stack}
@@ -27,7 +29,7 @@ function Badge({model}:{model:WebModel}){
  return <span className={'kc-wc-status'+(model.invokable&&model.evidence==='gateway'?' is-live':'')}>{model.evidence==='demo'?(model.invokable?'本机演示':'演示 · 未授权'):model.invokable?'目录已授权':model.specObservedAt?'已核对规格':'仅可浏览'}</span>
 }
 const capLabel=(m:WebModel)=>m.capability?.length?m.capability.join(' · '):'未提供能力说明'
-export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onReview,onNavigate,onCanvasDraft,onModeChange,prefill,assets=[]}:WebCreatorDeskProps){
+export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onReview,onNavigate,onCanvasDraft,onModeChange,prefill,assets=[],imageWorks=[],onSaveImageWork}:WebCreatorDeskProps){
  const site=useWebAuthorizedCatalog(authorizedCatalog)
  const models=projectWebCatalog(authorizedCatalog?site.rows:catalog)
  const [tab,setTab]=useState(mode)
@@ -35,7 +37,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
  const setMode=(view:'create'|'models')=>{setTab(view);onModeChange?.(view)}
  const [kind,setKind]=useState<CreatorKind>('image'),[vendor,setVendor]=useState(''),[selected,setSelected]=useState('')
  const [prompt,setPrompt]=useState(''),[opts,setOptions]=useState<CreatorOptions>(emptyOptions),[notice,setNotice]=useState('')
- const promptEditor=useRef<HTMLTextAreaElement>(null),[references,setReferences]=useState<WebLocalReference[]>([])
+ const promptEditor=useRef<HTMLTextAreaElement>(null),[references,setReferences]=useState<WebLocalReference[]>([]),[imageWorkshop,setImageWorkshop]=useState(false)
  const [pendingPrefill,setPendingPrefill]=useState<{id:string;text:string}>(),[prefillNotice,setPrefillNotice]=useState('')
  useEffect(()=>{
   if(!prefill||handledPrefillIds.has(prefill.id))return
@@ -56,6 +58,20 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
  const chosen=authorizedCatalog?models.find(m=>m.id===site.selectedId):candidates.find(m=>m.id===selected)
  const estimate=chosen&&estimateModelPrice(chosen,opts.seconds)
  const actualKind=chosen?.kind||kind
+ const bindState=useRef({prompt,references,chosen,pendingPrefill});bindState.current={prompt,references,chosen,pendingPrefill}
+ function bindEditedImage(work:Work){
+  const now=bindState.current
+  if(now.pendingPrefill)return '已另存新作品；当前有待确认的外部草稿，请解决冲突后从本机素材引用。'
+  try{
+   const active=referenceNumbers(now.prompt),limit=now.chosen?.inputLimits?.maxReferences
+   if(limit!==undefined&&active.length>=limit)throw Error('当前模型明确的参考数量上限已满。')
+   const {references:next,reference}=addLocalReference(now.references,{id:work.id,label:work.prompt.slice(0,120),kind:'image'},now.prompt)
+   const result=insertLocalMarker(now.prompt,reference.index,now.prompt.length)
+   setReferences(next);setPrompt(result.text);setNotice('编辑副本已保存并绑定 @素材'+reference.index+'；未上传内容。')
+   return '已另存 '+work.prompt+' 并插入 @素材'+reference.index+'。原图和已有提示词保留，未上传给模型。'
+  }catch(e){return '已另存新作品，尚未插入引用：'+(e instanceof Error?e.message:'请手动引用此作品。')}
+ }
+
  const vendors=useMemo(()=>groupWebModels(models.filter(m=>filters.kind==='all'||filters.kind===m.kind)),[models,filters.kind])
  const visible=useMemo(()=>filterWebModels(models,filters,favorites),[models,filters,favorites])
  const pageCount=Math.max(1,Math.ceil(visible.length/modelPageSize)),safePage=Math.min(marketPage,pageCount-1),pageRows=visible.slice(safePage*modelPageSize,(safePage+1)*modelPageSize)
@@ -89,7 +105,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
   </aside>
   <main className="kc-wc-content">
    {tab==='create'?<>
-    <header className="kc-wc-title"><div><small>CREATIVE STUDIO</small><h2>让创意进入工作流</h2><p>挑选类型与模型，再确认提示词、规格和计费。</p></div><div className="kc-wc-shortcuts"><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('drama')}><FilmStrip size={16}/>拍片工作台</button><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('reference')}><Images size={16}/>本机参考片段</button><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('status')}><Monitor size={16}/>窗口状态</button><button type="button" className="kc-wc-secondary" onClick={()=>setMode('models')}>模型广场 <ArrowRight size={16}/></button></div></header>
+    <header className="kc-wc-title"><div><small>CREATIVE STUDIO</small><h2>让创意进入工作流</h2><p>挑选类型与模型，再确认提示词、规格和计费。</p></div><div className="kc-wc-shortcuts"><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('drama')}><FilmStrip size={16}/>拍片工作台</button>{onSaveImageWork&&<button type="button" className="kc-wc-secondary" onClick={()=>setImageWorkshop(true)}><Images size={16}/>本地图像后期</button>}<button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('reference')}><Images size={16}/>本机参考片段</button><button type="button" className="kc-wc-secondary" onClick={()=>onNavigate('status')}><Monitor size={16}/>窗口状态</button><button type="button" className="kc-wc-secondary" onClick={()=>setMode('models')}>模型广场 <ArrowRight size={16}/></button></div></header>
     <div className="kc-wc-create-grid">
      <section className="kc-wc-sheet">
       {!authorizedCatalog&&<div className="kc-wc-kind-tabs" aria-label="创作类型">{kinds.map(k=>{const I=kindIcon[k];return <button key={k} type="button" aria-pressed={kind===k} onClick={()=>chooseKind(k)}><I size={19}/>{kindNames[k]}创作</button>})}</div>}
@@ -150,5 +166,6 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
     {!!comparison.length&&<section className="kc-wc-compare" aria-label="模型对比"><header><div><h3>规格对比 · {comparison.length}/3</h3><p>同名模型按授权分组区分；快照的原币、时长、分辨率、时间都可核对。不同规格或计费单位不可直接比价。切换到创作时重新确认。</p></div><button type="button" className="kc-wc-secondary" onClick={()=>setCompared([])}>清空对比</button></header><div className="kc-wc-compare-grid">{comparison.map(m=><article key={m.id}><h4>{m.label}</h4><small>{m.vendor}</small><WebModelSpecifications model={m} compare/>{authorizedCatalog&&<button type="button" className="kc-wc-secondary" disabled={!site.canReadSpec&&!m.specObservedAt} onClick={()=>inspectModel(m)}>核对规格与售价</button>}<button type="button" className="kc-wc-secondary" onClick={()=>chooseModel(m)}>带入创作</button><button type="button" className="kc-wc-secondary" onClick={()=>toggleCompared(m.id)}>移出对比</button></article>)}</div></section>}
    </>}
   </main>
+  {imageWorkshop&&onSaveImageWork&&<Suspense fallback={<p role="status">正在打开本地图像后期…</p>}><WebImageWorkshop works={imageWorks} onSave={onSaveImageWork} onBind={bindEditedImage} onClose={()=>setImageWorkshop(false)}/></Suspense>}
  </section>
 }
