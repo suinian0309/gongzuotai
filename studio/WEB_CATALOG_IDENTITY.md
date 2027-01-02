@@ -1,6 +1,6 @@
 # Studio Web 独立目录/报价授权（`web_catalog_confidential`）
 
-**当前仅本机合成 TLS + SQLite 与实际 Studio Web 构建，未登记/部署真实 B、A、未接真实凭据、未调用模型或付费。** 后端专组真实独立 Go/PostgreSQL/Gin 候选 2027-01-02 15:49:44 北京首轮 PASS；本客户端与专组确认的固定字段/边界对齐，但尚无新版双项目真实联合 E2E。旧 `web_confidential` 的 `profile balance:read usage:read`、钱包 BFF、旧桌面 `/v1/models` 与原现金账本不改变。
+**当前仅本机合成 TLS + SQLite 与实际 Studio Web 构建，未登记/部署真实 B、A、未接真实凭据、未调用模型或付费。** 后端专组真实独立 Go/PostgreSQL/Gin 候选 2027-01-02 15:49:44 北京首轮 PASS；新版独立目录实际双产品本机浏览器/真实 PG 后验亦已通过，证据见下文。旧 `web_confidential` 的 `profile balance:read usage:read`、钱包 BFF、旧桌面 `/v1/models` 与原现金账本不改变。
 
 ## 需要本人再次授权
 
@@ -34,4 +34,12 @@ STUDIO_URL=https://fixture.invalid/v1 node node_modules/vite/bin/vite.js build -
 STUDIO_TEST_CHROMIUM=/path/to/chromium node --test studio/tests/web-catalog-identity.browser.cjs
 ```
 
-同一临时 TLS issuer 模拟后端已确认线协议，两个不同 client/secret/加密 vault，两个独立 SQLite 身份权威：独立同意、无目录授权拒绝、精确模型与合成报价 `0.12345678 USD`、两种授权互不继承、故意旧模型路径/组/issuer/scope拒绝、换户/同subject第二浏览器/错回调不消费正确尝试、重启密文恢复、到期不结束账户、退出后迟到兑换拒绝、独立撤回/上游失败重试。真实实际 Studio Vite 构建，Chromium 两独立上下文(1280/390)，点击个人中心登录、单独目录同意、模型广场、带入创作台、真实规格和报价控件、确认无法生成且独立撤销仍保留个人中心；临时 NSS CA 严格 TLS、测试数据、无浏览器 token/Key、零真实模型/付费、无站外流量。生产/实际新版 B 登记、真实独立目录授权 host、正式 credential vault/KMS、跨实例/撤权监控、真实双项目新目录浏览器联合回归仍须单独批准和实测；此前账户三只读范围真实 E2E 不等于此新目录登记上线。
+同一临时 TLS issuer 模拟后端已确认线协议，两个不同 client/secret/加密 vault，两个独立 SQLite 身份权威：独立同意、无目录授权拒绝、精确模型与合成报价 `0.12345678 USD`、两种授权互不继承、故意旧模型路径/组/issuer/scope拒绝、换户/同subject第二浏览器/错回调不消费正确尝试、重启密文恢复、到期不结束账户、退出后迟到兑换拒绝、独立撤回/上游失败重试。真实实际 Studio Vite 构建，Chromium 两独立上下文(1280/390)，点击个人中心登录、单独目录同意、模型广场、带入创作台、真实规格和报价控件、确认无法生成且独立撤销仍保留个人中心；临时 NSS CA 严格 TLS、测试数据、无浏览器 token/Key、零真实模型/付费、无站外流量。生产/实际新版 B 登记、正式独立目录授权 host、正式 credential vault/KMS、跨实例/撤权监控仍须单独批准和实测；已经通过的本机真实双项目 E2E 不等于此新目录登记上线。
+
+### 2027-01-02 北京 16:00 · 新版真实双产品浏览器及真实 PG 后验全部通过
+
+在家庭 WSL 独立环境，后端专组以真实 Go/Gin/PostgreSQL、后端产品候选 `c028d0845e2760807e55dc93cef7f5a5fdc58c70` 及真实 B 站 Vite 前端，Studio 模型授权 UI 构建 `fa98774ebce7837dea16f6fa4bc13e24447cf4c5`（新独立 status/授权有效期界面），Studio 独立 catalog BFF `e2a3e0a7654cae46fbe70a300840f643c4b2926c`、最新真实联合 runner `ee86b9db1f00cf2fb8964119f05ea17f2ca212bf` 运行。两精确 `.test` 域名临时双 SAN CA 严格 HTTPS、进程内直连和独立 Chromium NSS，不修改系统 CA/Hosts、不忽略证书校验。
+
+真实两位合成用户分别在 B 站实际登录页面输入其临时账号、明确点击原账户和独立目录同意（共 4 preview、4 decision，账户/目录 callback 各 2）。初次仅登录账户时浏览器实测 status `grant-required`、目录 groups 403；二次同意后实际模型广场授权状态、精确本地模型目录和实际 Creator 视频规格/报价 UI 成功读取，合成固定SKU 15 秒/720p、`3.25000000 USD / 条`，生成确认禁用。两个独立AES凭据 vault 与两provider及会话权威完整重开后，原合法账户/目录会话仍受精确绑定校验；A 单撤目录而账户仍有效、B 不受影响，之后A/B分别退出、B联动目录撤销，全部远端撤权成功。两个Chromium上下文真实截图1280×850/390×850。Node runner 8.168s退出0，无异常写入、blocked非fixture请求=0、无实际模型调用/外部流量。
+
+后端 `TestStudioWebCatalogBrowserFixture` 59.19s PASS；实际 PostgreSQL 后验：`sessions=4, revoked=4, active=0`，两个client各2、两位用户各2、每user/client精确一份且归属正确；`keys=0, bindings=0, usage=0, video precharges=0`，两个账户余额 `25.00000000` / `7.50000000` 不变，两个实际登录 `last_login_at` 非空。后端专组保存安全摘要和纯合成截图，2027-01-02 16:00:47 北京确认私有临时 CA/keys、全部secret、PG、浏览器资料、双加密vault清理且3个fixture端口均关闭。此为实际双产品本机合成验收，不是正式 B/A 注册、部署、真实模型生成或实际计费证据。
