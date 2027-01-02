@@ -23,7 +23,7 @@ function Badge({model}:{model:WebModel}){
  return <span className={'kc-wc-status'+(model.invokable&&model.evidence==='gateway'?' is-live':'')}>{model.evidence==='demo'?(model.invokable?'本机演示':'演示 · 未授权'):model.invokable?'目录已授权':'仅可浏览'}</span>
 }
 const capLabel=(m:WebModel)=>m.capability?.length?m.capability.join(' · '):'未提供能力说明'
-export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onReview,onNavigate,onModeChange,prefill,assets=[]}:WebCreatorDeskProps){
+export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onReview,onNavigate,onCanvasDraft,onModeChange,prefill,assets=[]}:WebCreatorDeskProps){
  const site=useWebAuthorizedCatalog(authorizedCatalog)
  const models=projectWebCatalog(authorizedCatalog?site.rows:catalog)
  const [tab,setTab]=useState(mode)
@@ -92,6 +92,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
       {prefillNotice&&<p className="kc-wc-prefill-note" role="status">{prefillNotice}</p>}
       {pendingPrefill&&<section className="kc-wc-prefill" aria-label="外部提示词冲突"><h4>是否替换当前提示词？</h4><p>来自其他工坊的可编辑草稿。选择之前，这里的已有内容不会改变。</p><pre aria-label="传入提示词预览">{pendingPrefill.text}</pre><div><button type="button" className="kc-wc-primary" onClick={()=>{setPrompt(pendingPrefill.text);setReferences([]);setPendingPrefill(undefined);setPrefillNotice('已替换为外部草稿，仍可继续编辑；未发送请求。')}}>替换当前提示词</button><button type="button" className="kc-wc-secondary" onClick={()=>{setPendingPrefill(undefined);setPrefillNotice('已保留当前提示词，外部草稿没有覆盖。')}}>保留当前提示词</button></div></section>}
       <label className="kc-wc-prompt"><span>创作提示词</span><textarea ref={promptEditor} aria-label="创作提示词" rows={4} value={prompt} maxLength={16000} placeholder={kind==='video'?'例如：清晨的工业厂房，镜头平稳向前，冷色调；保持主体一致。':kind==='image'?'例如：一张简约的科技产品形象海报，干净背景与专业光线。':'例如：为新产品写一份清楚的分段提纲。'} onChange={e=>{setPrompt(e.target.value);setNotice('')}}/><small>{prompt.length} / 16000</small></label>
+      {onCanvasDraft&&<button type="button" disabled={!prompt.trim()||!!pendingPrefill} onClick={()=>onCanvasDraft(prompt)}>将当前文稿带到画布</button>}
       <WebPromptToolbar prompt={prompt} onPrompt={text=>{setPrompt(text);setNotice('')}} assets={assets} references={references} onReferences={setReferences} editor={promptEditor} onAssets={()=>onNavigate('assets')} preferredTemplate={(chosen?.kind||kind)==='video'?'video':(chosen?.kind||kind)==='text'?'writing':'visual'}/>
       {chosen?.evidence==='demo'&&<p className="kc-wc-empty-note">本机生成流程演示最多 2000 字；长稿仍可完整编辑并保留，不会截断。</p>}
       <div className="kc-wc-step"><span>03</span><div><h3>确认输出规格</h3><small>仅列出该模型当前目录明示的规格，不创造缺失参数。</small></div></div>

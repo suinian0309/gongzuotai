@@ -14,6 +14,7 @@ export type WebCreatorRoute='tasks'|'assets'|'projects'|'drama'|'reference'|'sta
 export type WebCreatorDeskProps={
  mode:'create'|'models';catalog:readonly WebModel[];authorizedCatalog?:boolean
  onReview:(draft:WebOrderDraft)=>void
+ onCanvasDraft?:(text:string)=>void
  onNavigate:(route:WebCreatorRoute)=>void
  onModeChange?:(mode:'create'|'models')=>void
  prefill?:{id:string;text:string}

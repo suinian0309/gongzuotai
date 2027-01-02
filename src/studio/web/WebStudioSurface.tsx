@@ -29,6 +29,7 @@ export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenPro
  const [route,change]=useState<WebRoute>(()=>readWebRoute(location.hash)),[mobile,menu]=useState(false),[theme,themes]=useState(themeOf),[ann,announcements]=useState(false)
  const [demo,toggle]=useState(sessionDemo),[review,setReview]=useState<RehearsalReview>(),[error,message]=useState(''),[revision,rev]=useState(0)
  const [models,setCatalog]=useState<import('./WebCreatorDesk').WebModel[]>([]),[prefill,refill]=useState<{id:string;text:string}>()
+ const [canvasDraft,setCanvasDraft]=useState<string>()
  const callback=useRef(onTool);callback.current=onTool
  const opts=useMediaQuery()
  useEffect(()=>{const listen=()=>{const r=readWebRoute(location.hash);change(r);menu(false);announcements(false);setReview(undefined);message('');if(legacyDestination[r]!==undefined)callback.current(r);window.scrollTo(0,0)};listen();window.addEventListener('hashchange',listen);return()=>window.removeEventListener('hashchange',listen)},[])
@@ -47,11 +48,11 @@ export function WebStudioSurface({workspace,onRestore,onTool,onProject,onOpenPro
  {ann&&<aside className="kw-announce"><b>本次预览说明</b> 项目、作品和演示账务分别保存。真实跨设备同步、充值和计费尚未开放。<button onClick={()=>announcements(false)}>关闭说明</button></aside>}
  <div id="kw-main" tabIndex={-1}><ErrorBoundary resetKey={route} fallback={(_,reset)=><section className="kw-panel" role="alert"><h2>这个页面没有正常打开</h2><p>没有触发新的订单。你可以保留工作区数据，重试或回到首页。</p><button onClick={reset}>重试当前页面</button><button onClick={()=>go('home')}>回到首页</button></section>}>{route==='home'&&<WebDiscover go={go} projects={workspace.projects} onResume={id=>{const ok=onOpenProject(id);if(ok)go('projects');return ok}}/>}
  {editor&&<section className="kw-editor"><div className="kw-network-note">{demo?<><b>本机流程演示</b> · 无真实调用、无扣费。<button onClick={()=>go('tasks')}>查看演示记录</button><button onClick={()=>setDemo(false)}>返回本站目录</button></>:<><b>本站只读目录</b> · 按需读取当前会话的分组、模型与售价；不自动生成。<button onClick={()=>setDemo(true)}>开启本机演示目录</button></>}</div>
- <Suspense fallback={<p role="status">正在打开创作台…</p>}><WebCreator mode={route==='models'?'models':'create'} authorizedCatalog={!demo} catalog={demo?models:[]} prefill={prefill} onReview={order} onModeChange={m=>go(m)} assets={workspace.works.map(w=>({id:w.id,label:w.prompt.slice(0,120)||'未命名作品',kind:w.kind===1?'image':w.kind===2?'video':'text'}))} onNavigate={r=>go(r==='status'?'profile':r)} /></Suspense>
+ <Suspense fallback={<p role="status">正在打开创作台…</p>}><WebCreator mode={route==='models'?'models':'create'} authorizedCatalog={!demo} catalog={demo?models:[]} prefill={prefill} onReview={order} onCanvasDraft={s=>{setCanvasDraft(s);go('canvas')}} onModeChange={m=>go(m)} assets={workspace.works.map(w=>({id:w.id,label:w.prompt.slice(0,120)||'未命名作品',kind:w.kind===1?'image':w.kind===2?'video':'text'}))} onNavigate={r=>go(r==='status'?'profile':r)} /></Suspense>
 </section>}
  {route==='reference'&&<Suspense fallback={<p>正在打开本机参考分析…</p>}><WebReference onBrief={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='profile'&&<Suspense fallback={<p>正在打开个人中心…</p>}><WebAccount workspace={workspace}/></Suspense>}
- {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
+ {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas draftPrompt={canvasDraft} onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
  {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开任务回执…</p>}><WebTaskReceipts/></Suspense>}
  {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}

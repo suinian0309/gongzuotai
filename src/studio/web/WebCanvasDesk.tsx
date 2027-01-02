@@ -8,9 +8,11 @@ import {fitNodeSize} from './vendor/infinite-canvas/canvas-node-size'
 import {computeNodeAlignment,type AlignmentGuide} from './vendor/infinite-canvas/alignment-guides'
 import {appendCanvasTemplate,canvasTemplates,canvasToPrompt,exportCanvasPng,layoutCanvasDraft,recordCanvasHistory,searchCanvasNodes,stepCanvasHistory,type CanvasHistory,type TemplateId} from './WebCanvasTools'
 import {canvasLicenses} from './vendor/CanvasLicenses'
+import {WebCanvasRunner} from './WebCanvasRunner'
+import type {LocalAction} from './WebCanvasRun'
 import './WebCanvasDesk.css'
 
-type Info={kind:'text'|'image';title:string;text:string;image?:string}
+type Info={kind:'text'|'image';title:string;text:string;image?:string;action?:LocalAction}
 type DraftNode=Node<Info,'studioDraft'>
 type Props={onUsePrompt?:(text:string)=>void;draftPrompt?:string}
 const CanvasEditing=createContext<{update:(id:string,patch:Partial<Info>)=>void;disabled:boolean;beginResize:()=>void;usePrompt?:Props['onUsePrompt']}>({update:()=>{},disabled:false,beginResize:()=>{}})
@@ -20,6 +22,7 @@ function CanvasCard({id,data,selected}:NodeProps<DraftNode>){
   <NodeResizer color="#547cb7" isVisible={selected&&!actions.disabled} minWidth={160} minHeight={120} maxWidth={900} maxHeight={900} onResizeStart={actions.beginResize}/>
   <Handle type="target" position={Position.Left} aria-label="连接输入"/>
   <header className="ks-canvas-node-handle"><b>{data.kind==='image'?'图像素材':'文字节点'}</b><small>草稿</small></header>
+  <label className="nodrag">运行方式<select aria-label="节点运行方式" value={data.action??'gather'} disabled={actions.disabled} onChange={e=>actions.update(id,{action:e.target.value as LocalAction})}><option value="gather">汇集文稿</option><option value="outline">整理要点</option><option value="model">模型步骤（待授权）</option></select></label>
   <input className="nodrag" value={data.title} maxLength={120} aria-label="节点标题" onChange={e=>actions.update(id,{title:e.target.value})} disabled={actions.disabled}/>
   {data.kind==='image'&&data.image&&<img className="nodrag" src={data.image} alt={data.title||'本机图像'} draggable={false}/>}
   <textarea className="nodrag nowheel" value={data.text} maxLength={32768} aria-label={data.kind==='image'?'素材说明':'节点文稿'} placeholder={data.kind==='image'?'描述素材…':'输入你的创意、脚本或提示词…'} onChange={e=>actions.update(id,{text:e.target.value})} disabled={actions.disabled}/>
@@ -28,11 +31,11 @@ function CanvasCard({id,data,selected}:NodeProps<DraftNode>){
  </div>
 }
 const nodeTypes={studioDraft:CanvasCard}
-const rfNode=(n:CanvasDraftNode):DraftNode=>({id:n.id,type:'studioDraft',position:{...n.position},width:n.width,height:n.height,dragHandle:'.ks-canvas-node-handle',data:{kind:n.kind,title:n.title,text:n.text,...(n.image?{image:n.image}:{})}})
+const rfNode=(n:CanvasDraftNode):DraftNode=>({id:n.id,type:'studioDraft',position:{...n.position},width:n.width,height:n.height,dragHandle:'.ks-canvas-node-handle',data:{kind:n.kind,title:n.title,text:n.text,action:n.action,...(n.image?{image:n.image}:{})}})
 const rfEdge=(e:{id:string;source:string;target:string}):Edge=>({...e,markerEnd:{type:MarkerType.ArrowClosed},style:{stroke:'#7892ac',strokeWidth:2}})
 const widthOf=(n:DraftNode)=>n.width??n.measured?.width??270
 const heightOf=(n:DraftNode)=>n.height??n.measured?.height??210
-function unpack(n:DraftNode):CanvasDraftNode{return {id:n.id,kind:n.data.kind,title:n.data.title,text:n.data.text,position:{...n.position},width:Math.max(160,Math.min(900,widthOf(n))),height:Math.max(120,Math.min(900,heightOf(n))),...(n.data.image?{image:n.data.image}:{})}}
+function unpack(n:DraftNode):CanvasDraftNode{return {id:n.id,kind:n.data.kind,title:n.data.title,text:n.data.text,...(n.data.action&&n.data.action!=='gather'?{action:n.data.action}:{}),position:{...n.position},width:Math.max(160,Math.min(900,widthOf(n))),height:Math.max(120,Math.min(900,heightOf(n))),...(n.data.image?{image:n.data.image}:{})}}
 function EdgeGuide({g}:{g:AlignmentGuide}){
  const style=g.axis==='x'?{left:g.position,top:g.start,height:g.end-g.start,width:1}:{top:g.position,left:g.start,width:g.end-g.start,height:1}
  return <div className="ks-canvas-guide" style={style}/>
@@ -81,6 +84,16 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
  function addTemplate(){
   try{const document=appendCanvasTemplate(current,template);record();pendingFit.current=true;restore(document,true);report('已追加本机模板，现有草稿及连接保留。')}
   catch(e){report(e instanceof Error?e.message:'模板添加失败',true)}
+ }
+ function appendDraftRun(){
+  if(!draftPrompt?.trim()||draftPrompt.length>16000)return
+  try{
+   const y=Math.max(0,...current.nodes.map(n=>n.position.y+n.height))+70
+   const a:CanvasDraftNode={id:canvasId(),kind:'text',title:'创作台原稿',text:draftPrompt,position:{x:30,y},width:280,height:250}
+   const b:CanvasDraftNode={...a,id:canvasId(),title:'整理要点',action:'outline',text:'',position:{x:380,y}}
+   const document:CanvasDraft={...current,nodes:[...current.nodes,a,b],edges:[...current.edges,{id:canvasId(),source:a.id,target:b.id}]}
+   serializeCanvas(document);record();pendingFit.current=true;restore(document,true);report('已在现有画布追加两个可编辑步骤，尚未运行。')
+  }catch(e){report(e instanceof Error?e.message:'无法添加草稿工作流',true)}
  }
  function prepareGraphPrompt(){
   try{
@@ -164,6 +177,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
    <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>{try{create('text');report('已添加文字节点')}catch(e){report(String(e),true)}}}>＋ 文字节点</button>
    <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>imageInput.current?.click()}>＋ 本机图像</button><input ref={imageInput} type="file" aria-label="选择本机画布图片" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';void addImage(f)}}/>
    <button type="button" disabled={disabled||!draftPrompt?.trim()} onClick={()=>{try{if(!draftPrompt||draftPrompt.length>32768)throw Error('创作台草稿超出32K字符，请先精简');create('text',undefined,'创作台草稿',300,240,draftPrompt);report('已将创作台未提交草稿加入画布，未发起请求。')}catch(e){report(String(e),true)}}}>导入创作台草稿</button>
+   {draftPrompt?.trim()&&<button type="button" onClick={appendDraftRun} disabled={disabled||draftPrompt.length>16000}>用创作台草稿追加工作流</button>}
    <button type="button" disabled={disabled||!selected} onClick={removeSelection}>移除选中</button>
    <button type="button" disabled={disabled} onClick={()=>{if(!dirty||window.confirm('清空未保存草稿？已保存版本保留。')){if(nodes.length||dirty)record();restore(blankCanvas());report('新画布已打开')}}}>新画布</button>
    <button type="button" disabled={disabled||!storageReady} onClick={()=>void run(async()=>{const saved=await saveCanvasVersion(current);setVersions(old=>[saved,...old]);setDirty(false);report('已保存新的本机版本。旧版本仍保留。')})}>保存本机版本</button>
@@ -197,6 +211,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
    </ReactFlow></CanvasEditing.Provider>
    {!nodes.length&&<div className="ks-canvas-empty">添加文字或图像节点，开始编排你的创作流程。</div>}
   </div>
+  <WebCanvasRunner document={current} disabled={disabled} onUsePrompt={onUsePrompt}/>
   <div className="ks-canvas-prompt"><h3>工作流提示词草稿</h3><p>按连接关系整理选中的节点（未选则整理全图），包含文字与依赖关系，不附图片内容、不自动提交。你可以修改后带回创作台。</p><button type="button" disabled={disabled||!nodes.length} onClick={prepareGraphPrompt}>整理工作流提示词</button><textarea aria-label="可编辑工作流提示词" value={graphPrompt} maxLength={32768} rows={5} onChange={e=>setGraphPrompt(e.target.value)} placeholder="先整理画布内容，也可以自行输入…" disabled={disabled}/><button type="button" disabled={disabled||!graphPrompt.trim()||!onUsePrompt} onClick={()=>onUsePrompt?.(graphPrompt)}>将提示词带回创作台</button></div>
   <p className="ks-canvas-history-note">撤销/重做保留最多20步（大图按内存预算缩减），文本连续输入合并为一步；历史仅在当前打开的画布内，不覆盖已保存版本。PNG为可见节点与连接的快照，完整内容使用JSON画布包。</p>
   {notice&&<p role={error?'alert':'status'} className={error?'ks-canvas-error':'ks-canvas-status'}>{notice}</p>}

@@ -1,8 +1,9 @@
 import {materialSource} from '../materials'
 
 export const canvasNodeLimit=80,canvasEdgeLimit=160,canvasByteLimit=8*1024*1024,canvasImageChars=1_350_000
+import type {LocalAction} from './WebCanvasRun'
 export type CanvasKind='text'|'image'
-export type CanvasDraftNode={id:string;kind:CanvasKind;title:string;text:string;position:{x:number;y:number};width:number;height:number;image?:string}
+export type CanvasDraftNode={id:string;kind:CanvasKind;title:string;text:string;position:{x:number;y:number};width:number;height:number;image?:string;action?:LocalAction}
 export type CanvasDraftEdge={id:string;source:string;target:string}
 export type CanvasViewport={x:number;y:number;zoom:number}
 export type CanvasDraft={format:'kejicode.canvas';version:1;title:string;nodes:CanvasDraftNode[];edges:CanvasDraftEdge[];viewport:CanvasViewport}
@@ -21,15 +22,17 @@ export function decodeCanvas(value:unknown):CanvasDraft{
  if(o.format!=='kejicode.canvas'||o.version!==1)return fail('不支持此画布文件版本')
  const seen=new Set<string>()
  const nodes:CanvasDraftNode[]=list(o.nodes,canvasNodeLimit).map(x=>{
-  const n=obj(x);only(n,['id','kind','title','text','position','width','height','image'])
+  const n=obj(x);only(n,['id','kind','title','text','position','width','height','image','action'])
   const key=id(n.id),kind=n.kind
   if(seen.has(key)||(kind!=='image'&&kind!=='text'))return fail('重复标识或不支持的节点类型')
   seen.add(key)
   const pos=obj(n.position);only(pos,['x','y'])
+  const action=n.action
+  if(action!==undefined&&action!=='gather'&&action!=='outline'&&action!=='model')return fail('不支持的画布节点操作')
   const image=n.image
   if(kind==='image'&&(typeof image!=='string'||image.length>canvasImageChars||!materialSource(image)))return fail('图片不是受支持的本地内嵌素材；不会打开远程地址')
   if(kind==='text'&&image!==undefined)return fail('文字节点不接受媒体内容')
-  return {id:key,kind,title:str(n.title,120),text:str(n.text,32768),position:{x:range(pos.x,-1e6,1e6),y:range(pos.y,-1e6,1e6)},width:range(n.width,160,900),height:range(n.height,120,900),...(kind==='image'?{image:image as string}:{})}
+  return {id:key,kind,title:str(n.title,120),text:str(n.text,32768),position:{x:range(pos.x,-1e6,1e6),y:range(pos.y,-1e6,1e6)},width:range(n.width,160,900),height:range(n.height,120,900),...(kind==='image'?{image:image as string}:{}),...(action&&action!=='gather'?{action}:{})}
  })
  const edgeIds=new Set<string>(),pairs=new Set<string>()
  const edges:CanvasDraftEdge[]=list(o.edges,canvasEdgeLimit).map(x=>{
