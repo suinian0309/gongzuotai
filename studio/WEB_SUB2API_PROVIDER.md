@@ -33,3 +33,15 @@ Token 是原始 OAuth JSON `access_token`（`aat.` + 32 随机字节 base64url�
 node --test studio/tests/sub2api-web-provider.test.cjs studio/tests/web-identity.test.cjs studio/tests/web-identity-durable.test.cjs studio/tests/web-account-routes.test.cjs
 ```
 测试使用两个真实临时 TLS server（签发方、工作台）及一处禁止访问的重定向目标，独立临时 CA 并保留证书校验。合成 code/PKCE 与协议表单严格比对，双用户各自精确余额；退出、provider 撤权失败重试、上游读取中撤销、同站身份错位、错误 issuer/scope/refresh/subscription、到期、持久 authority 重开、完整 provider 重建故障关闭、TLS 未受信任、取消已知兑换 cleanup。不涉及账户、金钱、上游模型、正式凭据或部署。B 实际 Go 新 Web client 与 Studio 的网络闭环仍须等双方合并/独立批准的隔离站测试；本地协议仿真不是部署证据。
+
+## 联合真实 Go 候选 / Studio 本机协议 runner
+
+B `web_confidential` 不接受 IP/localhost Web 登记，所以联合 fixture 使用保留 DNS 名称 `https://studio.fixture.test:55489` 与 `https://issuer.fixture.test:55519`，两端 TLS 证书的 SAN 覆盖相应名称，临时 CA 校验开启。**仅** `synthetic:true`、精确这两个带端口的名称且显式提供本次 CA 时，进程内固定 lookup 映射 127.0.0.1；不使用系统 DNS/hosts、不放宽外部或生产注册，不接受代理或动态地址。旧 loopback 模拟继续兼容。测试客户端使用独立 `agent:false`，不继承环境代理。
+
+B 专组先在独立 PG/Gin 临时 fixture 注册精确回调，并在 owner-only 目录生成 `ready.json`（实际两个合成用户 JWT、该临时应用 secret、固定 URL、CA/服务端证书路径等）；不得打印、复制到云或提交配置/证书/用户数据。Studio Runner 在同一台机器的本机工作区运行：
+
+```sh
+node studio/tests/sub2api-web-live-fixture.cjs /absolute/private/ready.json
+```
+
+runner 仅接受精确预定回环端口、上述两域名、owner-only 0600 配置和私有目录。它调用实际 B fixture 的 JWT `/preview`、`/decision`（两个已认证的合成用户明确同意），然后真实 callback → Basic exchange → 既有 BFF me/usage，对比各自余额与 subject、重启本机 SQLite authority、退出隔离及真实 revoke；全部成功才写不含机密的 `done` 标记供 Go fixture 独立 PG SQL 核对余额未变、无新 Key/usage、session 失效。仅 runner/本地 DNS 自测完成不等于联合 Go 案例通过，最终证据以双方执行结果为准。

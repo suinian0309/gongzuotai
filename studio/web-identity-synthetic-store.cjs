@@ -7,18 +7,18 @@ const { DatabaseSync } = require('node:sqlite')
 const { randomBytes, createHash } = require('node:crypto')
 const { webSession } = require('./web-account-routes.cjs')
 const { IDENTITY_CALLBACK } = require('./web-identity-routes.cjs')
+const { fixturePair } = require('./web-identity-fixture-net.cjs')
 const SCOPES = ['balance:read','profile','usage:read']
 const rand = () => randomBytes(32).toString('base64url')
 const digest = value => createHash('sha256').update(value,'utf8').digest('hex')
 const randomValue = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
 const ref = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
 const exactScopes = value => Array.isArray(value) && value.length === 3 && [...value].sort().every((x,i)=>x===SCOPES[i])
-const isLoopback = value => { const url=webSession.canonicalOrigin(value);return url && ['127.0.0.1','localhost'].includes(url.hostname) && !!url.port }
 const sameSite = (a,b) => !!a && webSession.sameSite(a,b)
 const limit = (v,low,high) => Number.isSafeInteger(v) && v>=low && v<=high
 function validateRegistration(reg){
  const site=webSession.siteOf(reg)
- if(reg.synthetic!==true||site.environment!=='b-test'||!isLoopback(reg.origin)||!isLoopback(site.issuer)||reg.origin===site.issuer||
+ if(reg.synthetic!==true||site.environment!=='b-test'||!fixturePair(reg.origin,site.issuer)||
     reg.clientType!=='web'||reg.registrationVerified!==true||reg.callback!==reg.origin+IDENTITY_CALLBACK||!exactScopes(reg.scopes))throw Error('Synthetic loopback registration required')
  const endpoint=new URL(reg.authorizationEndpoint)
  if(endpoint.origin!==site.issuer||endpoint.href!==reg.authorizationEndpoint||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||endpoint.pathname==='/')throw Error('Invalid synthetic issuer endpoint')

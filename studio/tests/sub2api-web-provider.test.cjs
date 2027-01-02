@@ -6,14 +6,15 @@ const {randomBytes,createHash}=require('node:crypto'),{execFileSync}=require('no
 const {createSub2ApiWebProvider}=require('../sub2api-web-provider.cjs'),{openSyntheticWebIdentity}=require('../web-identity-synthetic-store.cjs')
 const {createWebIdentityRoutes,IDENTITY_PATH:PAGE,IDENTITY_START:START,IDENTITY_CALLBACK:CB,IDENTITY_LOGOUT:END}=require('../web-identity-routes.cjs')
 const {createWebAccountRoutes}=require('../web-account-routes.cjs')
+const {fixtureLookup}=require('../web-identity-fixture-net.cjs')
 const rand=()=>randomBytes(32).toString('base64url'),hash=s=>createHash('sha256').update(s,'ascii').digest('base64url')
 const prof='/studio/api/session/profile',scopes='balance:read profile usage:read',scopeList=scopes.split(' ')
-async function fixture(t){
+async function fixture(t,{dns=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-provider-'));let store;t.after(()=>{store?.close();fs.rmSync(dir,{recursive:true,force:true})})
  const k=path.join(dir,'key'),c=path.join(dir,'cert'),ca=path.join(dir,'ca'),cak=path.join(dir,'cak'),csr=path.join(dir,'csr'),ext=path.join(dir,'ext');const run=(...a)=>execFileSync('openssl',a,{stdio:'ignore'})
  run('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=Ephemeral provider test CA','-addext','basicConstraints=critical,CA:TRUE','-keyout',cak,'-out',ca)
  run('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=Loopback provider test','-keyout',k,'-out',csr)
- fs.writeFileSync(ext,'subjectAltName=IP:127.0.0.1,DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n');run('x509','-req','-in',csr,'-CA',ca,'-CAkey',cak,'-CAcreateserial','-days','1','-extfile',ext,'-out',c)
+ fs.writeFileSync(ext,'subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:studio.fixture.test,DNS:issuer.fixture.test\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n');run('x509','-req','-in',csr,'-CA',ca,'-CAkey',cak,'-CAcreateserial','-days','1','-extfile',ext,'-out',c)
  const cert={key:fs.readFileSync(k),cert:fs.readFileSync(c)},trust=fs.readFileSync(ca)
  async function listen(fn,hostname='127.0.0.1'){const server=https.createServer(cert,(req,res)=>{Promise.resolve(fn(req,res)).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end()})});await new Promise((ok,err)=>server.listen(0,'127.0.0.1',ok).once('error',err));t.after(()=>new Promise(ok=>{server.close(ok);server.closeAllConnections()}));return `https://${hostname}:${server.address().port}`}
  const secret=rand(),client='studio-web-fixture',basic='Basic '+Buffer.from(client+':'+secret).toString('base64'),codes=new Map(),tokens=new Map(),state={now:Date.now(),fault:null,failRevoke:false,redirect:false,meFault:null},counts={tokens:0,me:0,usage:0,revoke:0,wrong:0,redirect:0}
@@ -49,8 +50,8 @@ async function fixture(t){
    return send(res,200,envelope({currency:'USD',billing_mode:'wallet',balance:row.subject==='u_12'?'21.123400':'16.000100',requests:3,app_actual_cost:'0.00012345',...state.usageFault}))
   }
   counts.wrong++;send(res,404,{})
- },'localhost')
- const origin=await listen(async(req,res)=>{if(await route(req,res))return;if(req.url===prof)return bff(req,res);res.writeHead(404).end()})
+ },dns?'issuer.fixture.test':'localhost')
+ const origin=await listen(async(req,res)=>{if(await route(req,res))return;if(req.url===prof)return bff(req,res);res.writeHead(404).end()},dns?'studio.fixture.test':'127.0.0.1')
  reg={origin,callback:origin+CB,environment:'b-test',region:'fixture-region',tenantId:'fixture-tenant',issuer,clientId:client,clientType:'web',sub2apiClientType:'web_confidential',registrationVerified:true,authorizationEndpoint:issuer+'/app-oauth/authorize',scopes:scopeList,synthetic:true}
  const dbDir=path.join(dir,'authority');fs.mkdirSync(dbDir,{mode:0o700})
  function mount({replaceProvider=false}={}){
@@ -60,7 +61,7 @@ async function fixture(t){
   wrapped=store.wrapProvider(provider);route=createWebIdentityRoutes({registration:reg,authority:store.authority,provider:wrapped,clock:()=>state.now});bff=createWebAccountRoutes({origin,sites:[reg],adapter:store.adapter})
  }
  mount()
- function request(url,method='GET',cookie,headers={}){return new Promise((ok,err)=>{const req=https.request(url,{method,family:4,ca:trust,headers:{...(cookie?{Cookie:cookie}:{}),...headers}},res=>{let body='';res.on('data',part=>body+=part);res.on('end',()=>ok({code:res.statusCode,body,headers:res.headers,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]}))});req.on('error',err);req.end()})}
+ function request(url,method='GET',cookie,headers={}){return new Promise((ok,err)=>{const req=https.request(url,{method,family:4,ca:trust,agent:false,...(new URL(url).hostname.endsWith('.fixture.test')?{lookup:fixtureLookup}:{}),headers:{...(cookie?{Cookie:cookie}:{}),...headers}},res=>{let body='';res.on('data',part=>body+=part);res.on('end',()=>ok({code:res.statusCode,body,headers:res.headers,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]}))});req.on('error',err);req.end()})}
  async function login(choice='A'){const root=await request(origin+PAGE),initial=root.cookie;assert.equal(root.code,200);const start=await request(origin+START,'POST',initial,{Origin:origin});assert.equal(start.code,303);const auth=await request(start.headers.location,'GET',choice==='B'?'choose=other':'choose=one');assert.equal(auth.code,303);return {initial,callback:auth.headers.location,result:await request(auth.headers.location,'GET',initial)}}
  async function directGrant(){const verifier=rand(),u=new URL(reg.authorizationEndpoint);u.search=new URLSearchParams({client_id:client,response_type:'code',redirect_uri:reg.callback,state:rand(),scope:scopes,code_challenge_method:'S256',code_challenge:hash(verifier)}).toString();const auth=await request(u);assert.equal(auth.code,303);return {code:new URL(auth.headers.location).searchParams.get('code'),verifier,site:reg,scopes:scopeList}}
  return {origin,issuer,reg,secret,trust,state,counts,tokens,request,login,directGrant,mount,get provider(){return provider},get wrapped(){return wrapped},get store(){return store},disable(){route=createWebIdentityRoutes();bff=createWebAccountRoutes({origin})}}
@@ -112,4 +113,12 @@ test('cancel after a known exchange revokes the staged token, and failed malform
  f.state.fault={scope:scopes+' email'};f.state.failRevoke=true;await assert.rejects(f.provider.redeem(await f.directGrant()),/issuer request unavailable/)
  assert.equal(f.counts.tokens,2);assert.equal(f.provider.stats().cleanup,1);f.state.failRevoke=false
  assert.deepEqual(await f.provider.drainCleanup(),{completed:1,failed:0});assert.equal(f.counts.tokens,2);assert.deepEqual(f.provider.stats(),{active:0,cleanup:0})
+})
+
+test('reserved DNS-only fixture pins both .test names to localhost with true TLS hostname validation',async t=>{
+ const f=await fixture(t,{dns:true}),a=await f.login();assert.equal(a.result.code,303);assert.equal((await profile(f,a.result.cookie)).code,200)
+ assert.throws(()=>createSub2ApiWebProvider({registration:{...f.reg,synthetic:false},clientSecret:f.secret,ca:f.trust}))
+ assert.throws(()=>createSub2ApiWebProvider({registration:f.reg,clientSecret:f.secret}))
+ assert.throws(()=>createSub2ApiWebProvider({registration:{...f.reg,issuer:'https://unknown.fixture.test:45555',authorizationEndpoint:'https://unknown.fixture.test:45555/app-oauth/authorize'},clientSecret:f.secret,ca:f.trust}))
+ assert.equal(f.counts.wrong,0)
 })

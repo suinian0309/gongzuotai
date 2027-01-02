@@ -4,6 +4,7 @@
 const https=require('node:https'),{randomBytes}=require('node:crypto')
 const {webSession}=require('./web-account-routes.cjs')
 const {IDENTITY_CALLBACK}=require('./web-identity-routes.cjs')
+const {fixturePair,fixtureLookup}=require('./web-identity-fixture-net.cjs')
 const SCOPES=Object.freeze(['balance:read','profile','usage:read'])
 const PATH=Object.freeze({authorization:'/app-oauth/authorize',token:'/api/v1/app-oauth/token',revoke:'/api/v1/app-oauth/revoke',me:'/api/v1/app-oauth/me',usage:'/api/v1/app-oauth/usage'})
 const tokenValue=x=>typeof x==='string'&&/^aat\.[A-Za-z0-9_-]{43}$/.test(x)
@@ -44,7 +45,8 @@ function createSub2ApiWebProvider({registration,clientSecret,timeoutMs=5000,maxG
  const site=registrationOf(registration)
  if(typeof clientSecret!=='string'||!/^[A-Za-z0-9_.~-]{20,256}$/.test(clientSecret)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000||!Number.isSafeInteger(maxGrants)||maxGrants<1||maxGrants>4096)throw Error('Explicit confidential Web issuer configuration required')
  // Alternate trust roots are permitted ONLY in the explicit, loopback fixture.
- if(ca!==undefined&&(registration.synthetic!==true||!['localhost','127.0.0.1'].includes(new URL(site.issuer).hostname)||!['localhost','127.0.0.1'].includes(new URL(site.origin).hostname)))throw Error('Alternate trust root is only for the loopback fixture')
+ const fixture=registration.synthetic===true&&fixturePair(site.origin,site.issuer)
+ if(ca!==undefined&&!fixture||registration.synthetic===true&&!fixture||fixture==='dns'&&ca===undefined||registration.synthetic!==true&&(new URL(site.origin).hostname.endsWith('.fixture.test')||new URL(site.issuer).hostname.endsWith('.fixture.test')))throw Error('Alternate trust and reserved DNS require the explicit loopback fixture')
  const basic='Basic '+Buffer.from(site.clientId+':'+clientSecret,'utf8').toString('base64')
  const records=new Map(),retired=new Map();let inflight=0
  function now(){const n=clock();if(!Number.isSafeInteger(n)||n<1||n>8.64e15-900000)reject();return n}
@@ -59,7 +61,7 @@ function createSub2ApiWebProvider({registration,clientSecret,timeoutMs=5000,maxG
   let req,timer,done=false
   function finish(err,value){if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);err?rejectPromise(err):resolve(value)}
   function abort(){req?.destroy();finish(new ProviderError('cancelled'))}
-  try{req=https.request(site.issuer+PATH[kind],{method:post?'POST':'GET',headers,agent:false,rejectUnauthorized:true,...(ca!==undefined?{ca,family:4}:{})},res=>{
+  try{req=https.request(site.issuer+PATH[kind],{method:post?'POST':'GET',headers,agent:false,rejectUnauthorized:true,...(ca!==undefined?{ca,family:4,...(fixture==='dns'?{lookup:fixtureLookup}:{})}:{})},res=>{
     if(res.statusCode!==200){res.destroy();finish(new ProviderError(res.statusCode===401||res.statusCode===403?'denied':'status'));return}
     const len=res.headers['content-length'],type=res.headers['content-type']||'',enc=res.headers['content-encoding']
     if(!/^application\/json(?:\s*;|$)/i.test(type)||len!==undefined&&(!/^\d+$/.test(len)||Number(len)>65536)||enc&&enc!=='identity'){
