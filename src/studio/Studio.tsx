@@ -5,6 +5,8 @@ import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspac
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
 import {ProjectTransferPanel} from './ProjectTransferPanel'
 import {projectForCatalog} from './catalogProject'
+import {useDraftRecovery,DraftRecoveryPanel} from './DraftRecovery'
+import {DeliveryDesk} from './DeliveryDesk'
 import {BriefDesk} from './BriefDesk'
 import {ProjectWorkspace} from './ProjectWorkspace'
 import {VideoControls,WritingDesk} from './CreationTools'
@@ -94,6 +96,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const [notice,say]=useState(''),[busy,wait]=useState(false)
   const [task,setTask]=useState<VideoTask|null>(null),[tracking,setTracking]=useState(false)
   const [loaded,setLoaded]=useState(false),[storageReady,setStorageReady]=useState(false),[storageWarning,setStorageWarning]=useState('')
+  const draftRecovery=useDraftRecovery({text:draft,dirty,scope:loaded?'device':null})
   const [references,setReferences]=useState<Reference[]>([]),[allModels,setAllModels]=useState(false)
   const [gallery,showGallery]=useState(false),[mobileMenu,setMobileMenu]=useState(false)
   const [archiveOpen,setArchiveOpen]=useState(false)
@@ -582,6 +585,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
     </div>}
     {page===6&&<div className="kc-project-archive"><button type="button" aria-expanded={archiveOpen} onClick={()=>setArchiveOpen(v=>!v)}>{archiveOpen?'收起工程文件':'工程文件：备份 / 恢复'}</button>{archiveOpen&&projectArchivePanel}</div>}
+    {page===6&&projectOf(activeId)&&<DeliveryDesk key={activeId} project={projectOf(activeId)!} workspace={{projects,works,logs,task,batchQueue}} onOpen={openWork} onTasks={()=>open(7)}/>}
     {page===6&&legacy&&projectOf(activeId)&&<button className="ks-context" disabled={busy} title="原版工坊使用独立项目与后端设置" onClick={()=>legacy(projectOf(activeId)?.type)}>进入原版{workflowTemplates.find(w=>w.type===projectOf(activeId)?.type)?.title} · 独立项目 <ArrowRight/></button>}
     {page===6&&editorMaterial&&<section className="ks-manager"><button onClick={()=>setEditorMaterial(undefined)}>返回编辑器</button><h3>选择回填素材：{editorMaterial.target.label}</h3><MaterialPicker works={works} projects={projects} activeProjectId={editorMaterial.projectId} disabled={busy} onImport={archiveMaterial} onSelect={useEditorMaterial}/></section>}
     {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onOpenClip={id=>{const w=works.find(w=>w.id===id&&w.kind===2);if(w)openWork(w);else say('作品已从素材库移除')}} onSelect={setActiveId} onCreate={createProject}
@@ -617,6 +621,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       logs={logs} works={works} resume={openWork} status={statusLabels} date={when}/>}
     {page===3&&<div className="ks-write"><div className="ks-paper">
       <WritingDesk text={draft} edit={setDraft} dirty={dirty} save={saveDraft} disabled={busy||!loaded} notify={say}/>
+      <DraftRecoveryPanel recovery={draftRecovery} disabled={busy||!loaded} onRestore={text=>{setDraft(text);setOriginal('');setDraftOrigin(undefined);view(undefined)}}/>
       {(draft||draftOrigin)&&<button disabled={busy} onClick={()=>{
         if(dirty&&!window.confirm('放弃未保存的修改并新建正文？'))return
         setDraft('');setOriginal('');setDraftOrigin(undefined);view(undefined)

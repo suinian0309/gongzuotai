@@ -22,6 +22,8 @@ async function check(width){
  const option=async val=>{fs.appendFileSync(path.join(out,'steps.log'),width+' option '+val+'\n');const sel="[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.value==="+JSON.stringify(val)+"))";await wait('!!('+sel+')','select missing '+val);await js('(()=>{const s='+sel+';s.value='+JSON.stringify(val)+";s.dispatchEvent(new Event('change',{bubbles:true}))})()");await delay()}
  await w.loadFile(path.join(root,'web/index.html'));await click('连接');await option('catalog');await click('使用 B 测试站账号登录');await click('读取分组目录');await option('7');await option('artificial-demo-text');await click('使用此选择填写创作草稿')
  await wait("!![...document.querySelectorAll('.ks-project-list-item')].find(b=>b.textContent.includes('目录草稿 · artificial-demo-text'))",'catalog selection did not become a real project')
+ await js("document.querySelector('.kc-delivery summary').click()");await click('导出本项目核对单');await wait("typeof __archive==='string'&&__archive.includes('项目交付核对单')&&__archive.includes('未关联作品')",'missing actual report');
+ assert(!await js("__archive.includes('https://')||__archive.includes('合成测试用户')"));await js('globalThis.__archive=undefined');
  await click('工程文件：备份 / 恢复');await click('导出 .studio.json');await wait("typeof __archive==='string'&&__archive.includes('授权分组：7')",'missing persisted model/group in exported project')
  const raw=await js('__archive');assert(!raw.includes('合成测试用户'));const file=async value=>{await js("(()=>{const input=document.querySelector('.project-transfer input[type=file]'),dt=new DataTransfer();dt.items.add(new File(["+JSON.stringify(value)+"],'fixture.studio.json',{type:'application/json'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()");await delay()}
  await file(raw);await wait("!!document.querySelector('[aria-label=导入预检]')",'preview not shown');await option('copy');await click('确认导入副本');await wait("document.querySelector('.project-transfer select')?.options.length===2",'copy not committed')
@@ -29,6 +31,6 @@ async function check(width){
  await click('撤销上次导入');await wait("document.querySelector('.project-transfer select')?.options.length===1",'undo removed wrong project')
  const calls=await js('__calls');assert.deepEqual(calls,['groups','models'])
  await w.loadFile(path.join(root,'web/index.html'));await click('连接');await wait("document.querySelector('.project-transfer select')?.options[0]?.textContent.includes('目录草稿')",'original not durable after reopening');assert.equal(net,0)
- w.destroy();return {width,draft:true,archive:true,copyAndUndo:true,reopened:true,orders:0,externalRequests:net}
+ w.destroy();return {width,draft:true,archive:true,copyAndUndo:true,deliveryChecklist:true,reopened:true,orders:0,externalRequests:net}
 }
 app.whenReady().then(async()=>{const r=[];for(const width of [1280,390])r.push(await check(width));fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(r));app.exit(0)}).catch(e=>{fs.writeFileSync(path.join(out,'error.log'),e.stack);app.exit(1)})
