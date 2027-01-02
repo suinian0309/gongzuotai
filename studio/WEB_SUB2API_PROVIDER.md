@@ -65,3 +65,7 @@ node studio/tests/sub2api-web-browser-live-fixture.cjs /absolute/private/ready.j
 ```
 
 runner 可用 `playwright-core` 或 `playwright`，不会自行下载。临时 HOME 的两个 NSS 库只导入本次 CA；证书校验开启，浏览器 DNS 精确映射两个 `.test` 名→127.0.0.1、其余域不可解析、明确禁代理；Playwright 只允许本机 origin/data/blob，记录并拦截其他请求。不修改系统证书或 hosts，未通过时只输出失败阶段，不输出任何密码、JWT、授权code、token、secret、原始页面内容或回调 URL。仅保存合成个人中心的截屏到私有 `studio-browser-evidence/` 供复核，独立浏览器资料/CA 库及 Studio 临时会话数据库在退出后删除。此 runner 与 API runner 不同时争用端口；真正前端在同机实际执行的结果另记录，绝非仅凭构建或脚本存在宣称成功。
+
+#### 2027-01-02 15:32:43 北京 · 实际浏览器双产品验收 PASS
+
+后端专组在家庭 WSL 隔离机用固定 portable Chromium `158.0.8127.0` / Playwright `1.58.2`、B 的真实 Vite 前端（包含 LoginView、AppAuthorization 实际 chunk）与 Go/Gin/PostgreSQL fixture、Studio 精确 `db11f9f` Vite 构建和最终 `2572082` browser runner 完成验证。NSS/NSPR/浏览器依赖仅临时私有目录解包；临时 NSS CA 双 SAN 真实 TLS、两个保留 `.test` 域进程内固定回环、显式浏览器直连并剥离子进程代理环境，不改变系统证书/hosts、不忽略证书错误。两个独立 Chromium 上下文 1280px/390px 实际在 B 登录页填写不同合成账号和点击授权同意，真实跳转 Studio callback、个人中心显示各自精确钱包余额；SQLite authority 重开仍有效，分别退出、另一会话仍可查，两次 issuer revoke 成功。Node runner 退出 0，`blocked non-fixture requests=0`。Go 后验测试 **12.35s PASS**：两个用户 `last_login_at` 均非空、独立会话归属准确；sessions=2/revoked=2/active=0/keys=0/usage=0，两个合成余额 25 / 7.50 未变。首轮 Node 也通过；Go fixture 新增 SQL 断言在 PowerShell 插值时发生语法问题，修复测试语句后用最终 runner 重新完整执行并双通过，没有修改或绕过实际认证。后端专组保留合成个人中心截图及测试日志，清理临时账号机密、CA 和 PG。此时真实双产品浏览器合成闭环已验，非公网正式 HTTPS 登记、生产凭据保险库、正式 B/A 发布或真实付费生成验收。
