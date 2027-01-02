@@ -26,6 +26,8 @@ function create(origin,dir){
 }
 async function exercise({js,t,click,input,select,page,vault:v,until,target,width,shot,widthCheck,out}){
  const option=label=>until(()=>js('document.querySelector('+JSON.stringify('select[aria-label="'+label+'"] option:nth-child(2)')+')?.value'),'choice '+label)
+ // Slow/cold Windows mounts the shell after Page.navigate resolves. Wait for the actual entry before using its navigation.
+ await t('我的私有素材');await until(()=>js('!!document.querySelector(".kw-assets")'),'asset route mounted')
  if(width===1280){
   await page('projects');await input('[aria-label=项目名称]',title);await click('创建项目');await t(title)
   await page('assets');await click('读取我的私有素材');await t('0 / 160 个文件')
