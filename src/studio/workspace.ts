@@ -100,7 +100,7 @@ export function saveWorkspace(value:Workspace,recordKey='current'):Promise<void>
 export type ModelKind='chat'|'image'|'video'|'unknown'
 export function modelKind(id:string):ModelKind {
   const s=id.toLowerCase()
-  if(/(?:^|[/:_.-])(seedance|kling|veo|wan(?:[0-9.]*)?|sora|hailuo|hunyuanvideo|video)(?:$|[/:_.-0-9])/.test(s))return 'video'
+  if(/(?:^|[/:_.-])(magi|happywan|seedance|kling|veo|wan(?:[0-9.]*)?|sora|hailuo|hunyuanvideo|video)(?:$|[/:_.-0-9])/.test(s))return 'video'
   if(/(?:^|[/:_.-])(gpt-image|imagen|dall-e|midjourney|seedream|flux|image|recraft|ideogram|qwen-image|nano-banana)(?:$|[/:_.-0-9])/.test(s))return 'image'
   if(/(?:^|[/:_.-])(gpt-(?!image)|o[134](?:$|[-.])|claude|kimi|deepseek|gemini|glm|qwen|grok|minimax|mistral|llama|doubao)(?:|[-_.0-9a-z])/.test(s))return 'chat'
   return 'unknown'

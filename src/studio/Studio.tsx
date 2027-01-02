@@ -17,7 +17,10 @@ import {listStoryboardTargets,applyStoryboardVideoResult} from './editors/storyb
 import {AccountPanel,type DshAccountTransport} from './AccountPanel'
 import {downloadEditorFile} from './editors/downloadEditorFile'
 import sheet from './templates.png?inline'
+import {MediaPanel} from './MediaPanel'
+import {clipSpec} from './creation'
 import css from './studio.css?raw'
+import mediaStyle from './media.css?raw'
 
 const presets=[
   ['雪峰之旅','金色晨光中的小人物站在山谷，远处雪山与日出染成粉色，电影摄影质感。'],
@@ -59,7 +62,8 @@ function toReference(file:File):Promise<Reference>{
 function workID(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}
 function when(t:number){return new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
 export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;legacy?:(kind?:string)=>void;workspaceHost?:WorkspaceHostTransport;accountHost?:DshAccountTransport}){
-  const [page,go]=useState(0),[hero,slide]=useState(0),[preset,setPreset]=useState(0)
+  const localWeb=!legacy&&location.protocol==='http:'&&location.hostname==='127.0.0.1'
+  const [page,go]=useState(0),[hero,slide]=useState(0)
   const [key,setKey]=useState(''),[models,setModels]=useState<string[]>([])
   const [quality,setQuality]=useState(''),[video,setVideo]=useState(defaultVideo)
   const [draft,setDraft]=useState(''),[original,setOriginal]=useState('')
@@ -98,7 +102,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const [deviceApproved,approveDevice]=useState(false)
   const hostRevision=useRef(0),hostBlocked=useRef(false),hostWriting=useRef<Promise<void>>(Promise.resolve())
   const live=useRef({works,projects,logs,task});live.current={works,projects,logs,task}
-  const locked=useRef(false); const fileInput=useRef<HTMLInputElement>(null)
+  const locked=useRef(false)
   useEffect(()=>{
     let alive=true
     async function restore(){
@@ -161,7 +165,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   }
   function galleryOpen(){setMobileMenu(false);showGallery(true);say('')}
   function apply(i:number,n=[3,5].includes(i)?2:1){
-    setPreset(i);write(old=>({...old,[n]:presets[i][1]}));open(n)
+    write(old=>({...old,[n]:presets[i][1]}));open(n)
   }
   function createProject(type:string,title:string){
     if(!loaded||!title.trim())return
@@ -179,9 +183,9 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   function updateLog(id:string,patch:Partial<StudioLog>){
     setLogs(old=>old.map(l=>l.id===id?{...l,...patch,updatedAt:Date.now()}:l))
   }
-  async function chooseReferences(files:FileList|null){
+  async function chooseReferences(files:FileList|File[]|null){
     if(!files?.length){setReferences([]);return}
-    const items=Array.from(files)
+    const items=Array.from(files as ArrayLike<File>)
     if(items.length>4||items.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>4*1024*1024)||
       items.reduce((n,f)=>n+f.size,0)>8*1024*1024){
       say('最多4张 PNG、JPEG、WebP 参考图；每张最多4 MiB，合计最多8 MiB。');setReferences([]);return
@@ -330,7 +334,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         try{await persist()}catch{changeQueue(interruptBatchJob(queueRef.current,job.id,'本地保存失败，未发送请求',attempt));say('本地队列保存失败，停止发送');break}
         try{
           if(job.kind==='video'){
-            const result=await send({op:'video',key,body:{model:job.model,prompt:job.prompt}})
+            const result=await send({op:'video',key,body:videoBody(job.model,job.prompt,defaultVideo)})
             if(result.error)throw Error('上游提交响应异常，请核对消费；不会重复提交')
             if(result.id&&validTaskID(result.id)){
               changeQueue(submitBatchVideo(queueRef.current,job.id,result.id,result.status||'queued',attempt))
@@ -480,28 +484,15 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const exportButton=show&&(show.source.startsWith('https:')&&isMediaPage?
     <input aria-label="复制作品链接" value={show.source} readOnly onFocus={e=>e.target.select()}/>:
     <button onClick={()=>exportWork(show)}>保存到本地</button>)
+  const spec=clipSpec(model)
   const form=<div className="ks-form">
     <div className="ks-inspector-title"><span>创作参数</span><small>WORKSPACE</small></div>
     {activeProject&&activeStage&&<button className="ks-context" disabled={busy} onClick={()=>{setActiveId(activeProject.id);open(6)}}>项目：{activeProject.title} / {activeStage.title} <CaretRight/></button>}
     <label>创作内容<textarea value={prompt} disabled={busy||!!submit} onChange={e=>write(old=>({...old,[page]:e.target.value}))} placeholder="请输入要创作的内容。" /></label>
-    {page===1&&<button disabled={busy} onClick={()=>setMaterialPicking(v=>!v)}>从素材库选择参考图</button>}
-    {page===1&&materialPicking&&<MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy} onImport={archiveMaterial} onSelect={w=>{const ref=materialReference(w);if(ref){setReferences([ref]);setMaterialPicking(false);say('已选择参考素材')}}}/>}
     {[1,2,3].includes(page)&&<button disabled={busy||!!submit} onClick={galleryOpen}>提示词库</button>}
     {models.length?<><label>模型<select value={model} disabled={busy||!!submit} onChange={e=>choose({...chosen,[page]:e.target.value})}><option value="">选择可用模型</option>{visibleModels.map(m=><option value={m} key={m}>{m}{modelKind(m)==='unknown'?'（未分类，请确认）':''}</option>)}</select></label>
     <label className="ks-inline"><input type="checkbox" checked={allModels} disabled={busy||!!submit} onChange={e=>{setAllModels(e.target.checked);choose(old=>({...old,[page]:''}))}}/> 显示所有模型（分类由名称推断）</label></>:<button className="ks-action" onClick={connect}><Key/>连接 Kejicode</button>}
-    {page===2&&model==='wan3.0-video'&&<VideoControls value={video} change={setVideo} disabled={busy||!!submit}/>}
-    {page===1&&/^gpt-image-/i.test(model)&&<label>图片质量<select value={quality} disabled={busy} onChange={e=>setQuality(e.target.value)}>
-      <option value="">模型默认</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option>
-    </select><small>质量可能影响生成费用。</small></label>}
-    {page===1&&<><label>尺寸<select value={size} onChange={e=>setSize(e.target.value)}>{['1536x1024','1024x1024','1024x1536'].map(x=><option key={x}>{x}</option>)}</select></label>
-      <label>参考图 / 图像编辑<input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={e=>void chooseReferences(e.target.files)}/></label>
-      {references.length>0&&<><small>{references.map(r=>r.name).join('、')}</small><button disabled={busy} onClick={()=>{setReferences([]);if(fileInput.current)fileInput.current.value=""}}>清除参考图</button></>}
-    </>}
     {models.length>0&&!submit&&<button className="ks-action" disabled={!loaded||busy||!prompt.trim()||!model} onClick={()=>void run('generate')}><Lightning/>{busy?'处理中…':page===1&&references.length?'编辑图片':'生成'+titles[page]}</button>}
-    {submit&&<div className="ks-jobbox"><small>任务 {submit.id} · {submit.status}</small>
-      <button className="ks-action" disabled={busy||!key||!models.length} onClick={()=>void run('check')}>{tracking?'立即查询':'恢复查询'}</button>
-      {tracking?<button disabled={busy} onClick={()=>{setTracking(false);if(task.logId)updateLog(task.logId,{status:'paused'});say('已暂停自动查询，服务器端任务不会被取消。')}}>暂停自动查询</button>:<button disabled={busy} onClick={()=>{if(window.confirm('忘记此任务不会取消服务端生成及可能产生的费用。确定继续吗？')){if(task.logId)updateLog(task.logId,{status:'interrupted'});setTask(null);say('已停止追踪，未取消服务端任务。')}}}>忘记本地任务</button>}
-    </div>}
     <small>生成只在点击后发送请求，将使用账户额度。</small>
   </div>
   const assets=works.filter(w=>(!assetKind||w.kind===assetKind)&&(!assetProject||w.link?.projectId===assetProject)&&(!assetQuery||w.prompt.toLowerCase().includes(assetQuery.toLowerCase())))
@@ -510,11 +501,12 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     <button className="ks-asset-preview" onClick={()=>openWork(w)}>{w.kind===1?<Image size={26}/>:w.kind===2?<VideoCamera size={26}/>:<NotePencil size={26}/>}<span><b>{w.prompt.slice(0,75)||titles[w.kind]}</b><small>{titles[w.kind]} · {when(w.createdAt)}{w.link?' · '+(projectOf(w.link.projectId)?.title||'已删除项目'):''}</small></span></button>
     <button onClick={()=>exportWork(w)}>导出</button><button onClick={()=>removeWork(w)}>删除</button>
   </div>)
-  return <div className="pa-root ks ks-pro">
-    <style>{css}</style>
+  return <div className="pa-root ks ks-pro kc-studio">
+    <style>{css+mediaStyle}</style>
     <header className="ks-top"><strong><i>K</i> Kejicode Studio</strong><button className="ks-menu-button" aria-label="打开工作台导航" onClick={()=>setMobileMenu(!mobileMenu)}><CirclesFour/></button>
       <div className="ks-crumb"><span>工作空间</span><CaretRight size={13}/><b>{gallery?'提示词中心':titles[page]}</b></div>
-      <span className="ks-top-spacer"/>
+      <nav className="kc-nav">{navItem(0)}<button className={isMediaPage&&!gallery?'sel':''} disabled={busy} onClick={()=>open(isMediaPage?page:1)}>创作台</button>{navItem(6)}{navItem(3)}<button disabled={busy} onClick={galleryOpen}>提示词中心</button>{navItem(4)}{navItem(7,'任务')}</nav>
+      <span className="ks-top-spacer"/>{localWeb&&page===0&&!gallery&&<a className="kc-get" href="#downloads">下载</a>}
       <span className="ks-connection-badge"><i className={models.length?'on':''}/>{models.length?models.length+' 个模型':'未连接'}</span>
       {legacy&&<button disabled={busy} onClick={()=>legacy()}>原版工坊</button>}
       <button disabled={busy} onClick={connect}><Key/>{models.length?'已连接':'连接'}</button>
@@ -538,16 +530,21 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     {gallery?<PromptGallery onApply={text=>{const target=[1,2,3].includes(page)?page:1
       write(old=>({...old,[target]:text}));go(target);showGallery(false)}} onClose={()=>showGallery(false)} hostCatalog={!!legacy}/>:<>
     {page===0&&<div className="ks-home ks-dashboard">
-      <div className="ks-dashboard-heading"><div><small>CREATIVE CONTROL CENTER</small><h1>让创意成为完整作品</h1><p>从灵感、项目规划、模型调用到成果管理，一个本地创作工作空间。</p></div><button className="ks-action" disabled={!loaded} onClick={()=>open(6)}><Plus size={20}/>创建项目</button></div>
-      <section className="ks-hero"><Artwork index={featured[hero]}/><div><small>精选灵感　/　0{hero+1}</small>
+
+      <section className="ks-hero"><Artwork index={featured[hero]}/><div><small>KEJICODE STUDIO　 /　0{hero+1}</small>
       <h1>{['追光，去雪峰之巅','驶向蔚蓝海岸','打造云朵舞台'][hero]}</h1>
-      <button onClick={()=>apply(featured[hero])}>使用提示词 <ArrowRight/></button></div>
+      <p>创作图片、视频和文字，或从精选模板开始。</p><div className="kc-hero-actions"><button onClick={()=>open(1)}>开始创作 <ArrowRight/></button> <button onClick={()=>apply(featured[hero])}>使用提示词 <ArrowRight/></button></div></div>
       <aside>{featured.map((i,j)=><button aria-label={presets[i][0]} key={i} className={hero===j?'sel':''} onClick={()=>slide(j)}/>)}</aside></section>
-      <div className="ks-metrics">{[[SquaresFour,'创作项目',projects.length,6],[Folder,'本地作品',works.length,4],[ListChecks,'未完成任务',task?1:0,7],[ChartBar,'可用模型',models.length,5]].map(([I,l,n,p])=>{const Icon=I as typeof House;return <button key={String(l)} onClick={()=>open(Number(p))}><Icon size={22}/><div><small>{String(l)}</small><b>{String(n)}</b></div><CaretRight size={14}/></button>})}</div>
+      <div className="ks-section-head"><h2>开始创作</h2><button disabled={!loaded} onClick={()=>open(6)}><Plus/>新建项目</button></div>
+      <div className="kc-launch">{[{page:1,title:'图片生成',copy:'从提示词或参考图开始',art:2},{page:2,title:'视频生成',copy:'写下镜头里的动作与运镜',art:3},{page:3,title:'写作编辑',copy:'撰写正文，检查表达',art:5},{page:0,title:'提示词中心',copy:'挑选灵感，编辑后使用',art:4}].map(t=>
+        <button key={t.title} onClick={()=>t.page?open(t.page):galleryOpen()}><Artwork index={t.art}/><span><b>{t.title}</b><small>{t.copy}</small></span><ArrowRight/></button>)}</div>
+      {localWeb&&<section className="kc-download" id="downloads"><div><h3>客户端与插件</h3><small>本地开发版 · 项目保存在各端，尚未跨设备同步</small></div>
+        <a download href="/download/windows">Windows 便携包</a><a download href="/download/android">Android 调试包</a><a download href="/download/dsh">DSH 插件</a>
+      </section>}
+      {loaded&&(projects.length+works.length+models.length>0)&&<><div className="ks-metrics">{[[SquaresFour,'创作项目',projects.length,6],[Folder,'本地作品',works.length,4],[ListChecks,'未完成任务',task?1:0,7],[ChartBar,'可用模型',models.length,5]].map(([I,l,n,p])=>{const Icon=I as typeof House;return <button key={String(l)} onClick={()=>open(Number(p))}><Icon size={22}/><div><small>{String(l)}</small><b>{String(n)}</b></div><CaretRight size={14}/></button>})}</div></>}
       <div className="ks-section-head"><div><h2>专业创作工坊</h2><p>把多个生成环节串成可保存、可追踪的项目。</p></div><button onClick={()=>open(6)}>全部工作流 <ArrowRight/></button></div>
       <div className="ks-workflow-cards">{workflowTemplates.map((w,i)=>{const Icon=workflowIcons[i%workflowIcons.length];return <button className="ks-workflow-card" disabled={!loaded||busy} key={w.type} onClick={()=>{open(6);setActiveId('');createProject(w.type,w.title+' '+(projects.filter(p=>p.type===w.type).length+1))}}><span className="ks-workflow-icon" style={{background:workflowColors[i%workflowColors.length]+'16',color:workflowColors[i%workflowColors.length]}}><Icon size={25}/></span><div><b>{w.title}</b><p>{w.description}</p><small>{w.stages.length} 个阶段 · 本地项目</small></div><ArrowRight size={18}/></button>})}</div>
-      <div className="ks-section-head"><div><h2>快捷创作</h2><p>直接进入图片、视频、写作或提示词中心。</p></div></div>
-      <div className="ks-tools">{[1,2,3].map(i=>navItem(i))}<button onClick={galleryOpen}><BookOpen/>提示词库</button></div>
+
       <div className="ks-section-head"><h2>最近项目</h2><button onClick={()=>open(6)}>查看项目 <ArrowRight/></button></div>
       <div className="ks-recent">{projects.length?projects.slice(0,4).map(p=><button key={p.id} onClick={()=>{setActiveId(p.id);open(6)}}><Folder size={20}/><span><b>{p.title}</b><small>{p.stages.filter(s=>s.status==='done').length}/{p.stages.length} 阶段 · {when(p.updatedAt)}</small></span><CaretRight/></button>):<div className="ks-empty-mini">还没有项目。选择上方工坊，创建第一个工作流。</div>}</div>
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
@@ -560,9 +557,31 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       onPrompt={(id,stageId,text)=>changeStage(id,stageId,{prompt:text})}
       onRun={runStage} onMarkDone={(id,stageId)=>{const s=projectOf(id)?.stages.find(x=>x.id===stageId);if(s)changeStage(id,stageId,{status:s.status==='done'?'todo':'done'})}}
       onDelete={id=>{setProjects(old=>old.filter(p=>p.id!==id));if(activeId===id)setActiveId('')}} onBack={()=>open(0)}/>}
-    {isMediaPage&&<div className="ks-work"><div className="ks-stage"><div className="ks-stage-head"><div><small>CREATIVE CANVAS</small><h3>{show?'生成结果':'灵感参考 · '+presets[preset][0]}</h3></div>{show&&<span className="ks-status-chip"><CheckCircle size={12}/>本地作品</span>}</div>
-      <div className="ks-view">{show?page===1?<img src={show.source} alt="生成作品" />:<video controls src={show.source}/>:<Artwork index={preset}/>}</div>
-      {exportButton}{templates(true)}</div>{form}</div>}
+    {isMediaPage&&<MediaPanel key={page} page={page} model={model} models={visibleModels} connected={!!models.length}
+      busy={busy} pending={!!submit} all={allModels} prompt={prompt} change={text=>write(old=>({...old,[page]:text}))}
+      select={id=>{choose({...chosen,[page]:id});setVideo(defaultVideo);setQuality('')}} toggle={()=>setAllModels(v=>!v)}
+      connect={connect} open={open} gallery={galleryOpen} clear={()=>{
+        if((prompt||page===1&&references.length)&&!window.confirm('清空当前输入并开始新创作？'))return
+        write(old=>({...old,[page]:''}));if(page===1)setReferences([]);setMaterialPicking(false);open(page)
+      }}
+      summary={page===1?size:spec?(video.seconds||spec.max)+' 秒 · '+spec.tier:model==='wan3.0-video'?[video.ratio,video.seconds&&video.seconds+' 秒',video.resolution].filter(Boolean).join(' · ')||'视频参数':'视频参数'}
+      parameters={<>{page===1?<><label>尺寸<select value={size} onChange={e=>setSize(e.target.value)}>{['1536x1024','1024x1024','1024x1536'].map(x=><option key={x}>{x}</option>)}</select></label>
+        {/^gpt-image-/i.test(model)&&<label>图片质量<select value={quality} onChange={e=>setQuality(e.target.value)}>
+        <option value="">模型默认</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></label>}</>:
+        spec?<><label>视频时长<select value={video.seconds||String(spec.max)} onChange={e=>setVideo({...video,seconds:e.target.value})}>
+          {Array.from({length:spec.max-spec.min+1},(_,i)=>spec.min+i).map(n=><option value={n} key={n}>{n} 秒</option>)}</select></label>
+          <p>{spec.tier} · 指定按条计费线路缩短时长不降低单价。</p></>:
+        model==='wan3.0-video'?<VideoControls value={video} change={setVideo} disabled={busy||!!submit}/>:<p>{model?'此模型沿用服务端默认参数。':'请先连接并选择视频模型。'}</p>}</>}
+      action={<>{models.length>0&&!submit&&<button className="ks-action" disabled={!loaded||busy||!prompt.trim()||!model} onClick={()=>void run('generate')}><Lightning/>{busy?'处理中…':page===1&&references.length?'编辑图片':'生成'+titles[page]}</button>}</>} context={<>{activeProject&&activeStage&&<button className="ks-context" disabled={busy} onClick={()=>{setActiveId(activeProject.id);open(6)}}>项目：{activeProject.title} / {activeStage.title} <CaretRight/></button>}
+          {submit&&<div className="ks-jobbox"><small>任务 {submit.id} · {submit.status}</small>
+      <button className="ks-action" disabled={busy||!key||!models.length} onClick={()=>void run('check')}>{tracking?'立即查询':'恢复查询'}</button>
+      {tracking?<button disabled={busy} onClick={()=>{setTracking(false);if(task.logId)updateLog(task.logId,{status:'paused'});say('已暂停自动查询，服务器端任务不会被取消。')}}>暂停自动查询</button>:<button disabled={busy} onClick={()=>{if(window.confirm('忘记此任务不会取消服务端生成及可能产生的费用。确定继续吗？')){if(task.logId)updateLog(task.logId,{status:'interrupted'});setTask(null);say('已停止追踪，未取消服务端任务。')}}}>忘记本地任务</button>}
+    </div>}
+</>}
+      references={references} files={files=>void chooseReferences(files)} remove={i=>setReferences(old=>old.filter((_,j)=>i!==j))}
+      picker={<>{page===1&&materialPicking&&<MaterialPicker works={works} projects={projects} activeProjectId={activeId} disabled={busy} onImport={archiveMaterial} onSelect={w=>{const ref=materialReference(w);if(ref){setReferences([ref]);setMaterialPicking(false);say('已选择参考素材')}}}/>}</>} pick={()=>setMaterialPicking(v=>!v)}
+      result={show&&<div className="kc-result">{page===1?<img src={show.source} alt="生成作品"/>:<video controls src={show.source}/>}{exportButton}</div>}
+      logs={logs} works={works} resume={openWork} status={statusLabels} date={when}/>}
     {page===3&&<div className="ks-write"><div className="ks-paper">
       <WritingDesk text={draft} edit={setDraft} dirty={dirty} save={saveDraft} disabled={busy||!loaded} notify={say}/>
       {(draft||draftOrigin)&&<button disabled={busy} onClick={()=>{

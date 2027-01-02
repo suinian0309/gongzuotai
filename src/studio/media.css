@@ -1,0 +1,112 @@
+
+.pa-root.ks.ks-pro.kc-studio{--fg:#171a21;--muted:#646b78;--panel:#fff;--blue:#161922;--line:#e5e7ed}
+.pa-root.ks.kc-studio .ks-top{gap:14px;padding:9px 20px;white-space:nowrap}
+.pa-root.ks.kc-studio .ks-top strong{display:flex;align-items:center;gap:9px;font-size:17px}
+.pa-root.ks.kc-studio .ks-top strong i{display:grid;place-items:center;font:bold 21px/1 sans-serif;letter-spacing:-2px;color:white;background:var(--fg);width:32px;height:32px;border-radius:9px}
+.pa-root.ks.kc-studio .ks-top .ks-crumb,.pa-root.ks.kc-studio .ks-shell>.ks-sidebar:not(.is-mobile-open){display:none}
+.pa-root.ks.kc-studio .kc-nav,.pa-root.ks .kc-head,.pa-root.ks .kc-hero-actions,.pa-root.ks .kc-tabs,.pa-root.ks .kc-controls,.pa-root.ks .kc-files,.pa-root.ks .kc-log h3{display:flex;align-items:center;gap:8px}
+.pa-root.ks.kc-studio .kc-nav button{padding:7px 10px;color:var(--muted);border-radius:9px}
+.pa-root.ks.kc-studio .kc-nav svg{display:none}
+.pa-root.ks.kc-studio .kc-nav button.sel,.pa-root.ks.kc-studio .kc-nav button:hover{background:#f0f2f6;color:var(--fg)}
+.pa-root.ks.kc-studio .ks-top>button:last-child,.pa-root.ks.kc-studio button.ks-action{background:var(--fg);color:white;border-radius:11px;padding-inline:17px}
+.pa-root.ks.kc-studio .ks-dashboard .ks-hero{height:clamp(245px,34vh,410px)}
+.pa-root.ks.kc-studio .ks-dashboard .ks-hero h1{font-size:clamp(28px,3.4vw,50px);letter-spacing:-.04em;margin:10px 0 22px}
+.pa-root.ks.kc-studio .kc-hero-actions button+button{background:#16223766;color:white;border:1px solid #ffffff70}
+.pa-root.ks .kc-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(238px,22%,336px);height:100%;min-height:0}
+.pa-root.ks .kc-center{display:flex;flex-direction:column;overflow:auto;min-width:0;padding:32px clamp(16px,3vw,64px)}
+.pa-root.ks .kc-inner{margin:auto;width:100%;max-width:1020px}
+.pa-root.ks .kc-head{margin-bottom:10px;gap:4px;flex-wrap:wrap}
+.pa-root.ks .kc-head>:first-child{margin:0 auto 0 0}
+.pa-root.ks .kc-head h2{font-size:22px;letter-spacing:-.04em}
+.pa-root.ks .kc-head button,.pa-root.ks .kc-input button{font-size:13px;color:var(--muted);padding:6px 10px}
+.pa-root.ks.kc-studio .ks-form.kc-card{background:white;overflow:visible;border-radius:19px;border:1px solid var(--line);box-shadow:0 8px 30px #2531480b,0 2px 5px #25314805;padding:0 18px 13px;gap:12px}
+.pa-root.ks .kc-tabs{border-bottom:1px solid var(--line);gap:18px;overflow:auto}
+.pa-root.ks .kc-tabs button{border-radius:0;color:var(--muted);padding:7px 2px;min-height:55px;white-space:nowrap;flex:none;border-bottom:2px solid transparent}
+.pa-root.ks .kc-tabs button[aria-pressed=true]{color:var(--fg);font-weight:650;border-color:currentColor}
+.pa-root.ks .kc-tabs button:last-child{margin-left:auto}
+.pa-root.ks .kc-layout svg{width:17px;height:17px;flex:none}
+.pa-root.ks .kc-files{flex-wrap:wrap}
+.pa-root.ks .kc-files :is(button,.kc-upload){position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;width:76px;height:66px;gap:3px;color:var(--muted);font-size:12px;border:1px dashed #cdd2dd;border-radius:12px;background:var(--bg);padding:0;overflow:hidden;cursor:pointer}
+.pa-root.ks .kc-upload input{position:absolute;inset:0;margin:0;height:100%;opacity:0;cursor:pointer}
+.pa-root.ks .kc-upload:focus-within{outline:2px solid var(--fg)}
+.pa-root.ks .kc-files img{object-fit:cover;width:100%;height:100%}
+.pa-root.ks .kc-files img+svg{position:absolute;top:4px;right:4px;background:white;border-radius:50%;padding:2px}
+.pa-root.ks .kc-input{background:var(--bg);border-radius:12px}
+.pa-root.ks .kc-input textarea{display:block;height:clamp(170px,27vh,330px);min-height:128px;margin:0;border:0;padding:17px;line-height:1.8;background:transparent;resize:vertical}
+.pa-root.ks .kc-input textarea.expanded{height:48vh}
+.pa-root.ks .kc-input>div{display:flex;align-items:center;justify-content:flex-end;font-size:12px;color:var(--muted)}
+.pa-root.ks .kc-controls{position:relative;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.pa-root.ks .kc-controls>button{flex:0 1 auto;max-width:40%;min-width:0;justify-content:space-between;font-size:13px;background:#f4f5f8;border-radius:10px;padding:9px 12px}
+.pa-root.ks .kc-controls>button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pa-root.ks .kc-submit{margin-left:auto}
+.pa-root.ks .kc-popup{position:absolute;bottom:calc(100% + 7px);left:0;z-index:4;width:min(400px,100%);border:1px solid var(--line);background:var(--panel);padding:12px 15px 16px;box-shadow:0 12px 36px #1418281c;border-radius:16px;max-height:min(48vh,380px);overflow:auto}
+.pa-root.ks .kc-popup .kc-head{margin:0}
+.pa-root.ks .kc-choice{width:100%;text-align:left;justify-content:space-between;overflow-wrap:anywhere}
+.pa-root.ks .kc-log{background:white;overflow:auto;padding:20px 16px 0;display:flex;flex-direction:column;gap:12px;border-left:1px solid var(--line)}
+.pa-root.ks .kc-log h3{margin:0;font-size:16px}
+.pa-root.ks .kc-log p{text-align:center;color:var(--muted);font-size:13px;margin:35px 0}
+.pa-root.ks .kc-log button:not(:last-child){flex:none;display:grid;text-align:left;justify-content:stretch;white-space:normal;overflow-wrap:anywhere;gap:5px;padding:12px;background:var(--bg)}
+.pa-root.ks .kc-log button:last-child{margin-top:auto;position:sticky;bottom:0;background:white;border-top:1px solid var(--line);border-radius:0;min-height:54px}
+.pa-root.ks .kc-result{display:grid;justify-items:center;gap:8px;margin-bottom:24px}
+.pa-root.ks .kc-result :is(video,img){border-radius:15px;max-width:100%;max-height:52vh}
+.pa-root.ks .kc-card>small{color:var(--muted);font-size:12px}
+@container studio (max-width:1150px){
+ .pa-root.ks.kc-studio .kc-nav button:nth-last-child(-n+3){display:none}
+ .pa-root.ks.kc-studio .ks-menu-button{display:flex}
+ .pa-root.ks.kc-studio .ks-shell>.ks-sidebar.is-mobile-open{position:absolute;inset:0 auto 0 0;width:228px;z-index:8;box-shadow:0 8px 22px #0002}
+}
+@container studio (max-width:900px){
+ .pa-root.ks.kc-studio .kc-nav,.pa-root.ks.kc-studio .ks-connection-badge{display:none}
+ .pa-root.ks .kc-layout{display:block;height:auto}
+ .pa-root.ks .kc-center{padding:20px 13px;overflow:visible}
+ .pa-root.ks .kc-log{border:0;border-radius:15px;padding:16px;margin:0 13px 18px;max-height:350px}
+ .pa-root.ks .kc-log p{margin:10px}
+}
+@container studio (max-width:550px){
+ .pa-root.ks.kc-studio .ks-top{gap:3px;padding:7px 9px}
+ .pa-root.ks.kc-studio .ks-top strong{font-size:14px;gap:4px}
+ .pa-root.ks.kc-studio .ks-top>button,.pa-root.ks.kc-studio .ks-top>button:last-child{padding:6px;font-size:12px}
+ .pa-root.ks .kc-tabs svg,.pa-root.ks .kc-head button svg:not(:only-child){display:none}
+ .pa-root.ks .kc-tabs{gap:10px}
+ .pa-root.ks .kc-tabs button{font-size:13px;min-height:48px}
+ .pa-root.ks .kc-head button{padding:6px;font-size:12px}
+ .pa-root.ks .kc-head h2{font-size:18px}
+ .pa-root.ks.kc-studio .ks-form.kc-card{padding:0 12px 12px;gap:10px}
+ .pa-root.ks .kc-controls>button{max-width:calc(50% - 4px);flex:1}
+ .pa-root.ks .kc-submit,.pa-root.ks .kc-submit button{width:100%}
+ .pa-root.ks .kc-controls{gap:8px}
+ .pa-root.ks .kc-files small{display:none}
+ .pa-root.ks .kc-input textarea{height:160px}
+ .pa-root.ks .kc-hero-actions button{padding-inline:12px}
+}
+
+
+.pa-root.ks.kc-studio .ks-dashboard{margin-inline:auto}
+.pa-root.ks.kc-studio .ks-dashboard .ks-hero{height:clamp(310px,47vh,560px);border-radius:22px}
+.pa-root.ks.kc-studio .ks-dashboard .ks-hero h1{margin-bottom:6px}
+.pa-root.ks.kc-studio .ks-dashboard .ks-hero p{margin:0 0 25px;color:#f4f5fb}
+.pa-root.ks .kc-launch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 24px}
+.pa-root.ks .kc-launch button{padding:0 16px 0 0;background:white;border:1px solid var(--line);display:flex;text-align:left;justify-content:flex-start;gap:14px;overflow:hidden;min-height:90px}
+.pa-root.ks .kc-launch button:hover{border-color:#8994a5;background:#fff;box-shadow:0 4px 12px #10204012}
+.pa-root.ks .kc-launch .ks-art{width:29%;flex:none;border-radius:0}
+.pa-root.ks .kc-launch b{font-size:15px}
+.pa-root.ks .kc-launch small{display:block;white-space:normal;margin-top:3px}
+.pa-root.ks .kc-launch svg{margin-left:auto;flex:none}
+.pa-root.ks .kc-download{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:20px 24px;background:white;border:1px solid var(--line);border-radius:14px;margin:22px 0}
+.pa-root.ks .kc-download div{margin-right:auto}
+.pa-root.ks .kc-download h3{margin:0 0 5px}
+.pa-root.ks .kc-download a,.pa-root.ks .kc-get{color:var(--fg);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+.pa-root.ks .kc-download a{padding:8px 16px;background:var(--bg);border-radius:10px}
+.pa-root.ks .kc-download a:hover,.pa-root.ks .kc-get:hover{text-decoration:underline}
+@container studio (max-width:1080px){.pa-root.ks .kc-launch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container studio (max-width:600px){
+ .pa-root.ks .kc-launch{gap:8px}.pa-root.ks .kc-launch button{min-height:68px;gap:7px;padding:0}
+ .pa-root.ks .kc-launch .ks-art{width:38%}
+ .pa-root.ks .kc-launch b{font-size:13px}
+ .pa-root.ks .kc-launch svg,.pa-root.ks .kc-launch small{display:none}
+ .pa-root.ks .kc-download{padding:14px;gap:6px}.pa-root.ks .kc-download a{font-size:12px;padding:6px 8px}
+ .pa-root.ks.kc-studio .ks-dashboard .ks-hero h1{font-size:25px}
+ .pa-root.ks.kc-studio .ks-dashboard .ks-hero p{font-size:12px}
+ .pa-root.ks.kc-studio .ks-dashboard .ks-hero .kc-hero-actions button{padding-inline:10px}
+}
+@media(max-width:600px){.pa-root.ks.kc-studio .ks-dashboard .ks-hero aside{top:10px;bottom:auto;right:14px}.pa-root.ks.kc-studio .ks-dashboard .kc-hero-actions{flex-wrap:wrap}}
