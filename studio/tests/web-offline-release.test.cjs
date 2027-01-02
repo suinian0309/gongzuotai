@@ -1,6 +1,6 @@
 'use strict'
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),fsp=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),{once}=require('node:events'),{createHash}=require('node:crypto')
-const {pack,verify}=require('../web-offline-release.cjs'),{validatePlan,checkAdapterContracts}=require('../web-production-preflight.cjs')
+const {pack,verify}=require('../web-offline-release.cjs'),{validatePlan,checkAdapterContracts}=require('../web-production-preflight.cjs'),{siteFingerprint}=require('../web-grant-vault-contract.cjs')
 const ROOT=path.resolve(__dirname,'../..')
 const plan=()=>JSON.parse(fs.readFileSync(path.join(ROOT,'studio/web-deployment-plan.example.json'),'utf8'))
 test('production preflight requires exact HTTPS contracts and independent trusted host/storage declarations, never runs adapters or claims ready',()=>{
@@ -10,7 +10,7 @@ test('production preflight requires exact HTTPS contracts and independent truste
   p=>p.registration.origin='http://studio.example.invalid',
   p=>p.registration.callback='https://wrong.example.invalid/studio/identity/callback',
   p=>p.registration.authorizationEndpoint='https://wrong.example.invalid/authorize',
-  p=>delete p.references.assetGrant,p=>delete p.references.backupRestoreEvidence,
+  p=>delete p.references.assetGrant,p=>delete p.references.backupRestoreEvidence,p=>delete p.references.credentialVaultReview,
   p=>p.registration.webAssets.registered=false,p=>p.registration.webProjects.registered=false,
   p=>p.registration.webCatalog.mediaQuote=true&&delete p.registration.webCatalog.mediaRead,
   p=>p.registration.clientId='desktop_public',
@@ -18,11 +18,11 @@ test('production preflight requires exact HTTPS contracts and independent truste
   p=>p.registration.unexpectedCredential='synthetic-not-a-real-secret'
  ]){const bad=plan();mutate(bad);assert.throws(()=>validatePlan(bad))}
  const methods=ks=>Object.fromEntries(ks.map(k=>[k,()=>{seen.push(k);throw Error('Preflight invoked adapter')}]))
- const actual={authority:methods(['context','putAttempt','takeAttempt','commitSession','endSession','isSignedIn']),provider:methods(['redeem','discard']),adapter:methods(['resolveSession','isSessionCurrent','readProfile','readCatalog','authorizeProjects','authorizeAssets']),projectStore:methods(['list','versions','read','save','close']),assetStore:methods(['list','read','save','remove','close'])}
+ const actual={vaultVerified:true,credentialVault:{version:1,siteKey:siteFingerprint(good.registration),encrypted:true,syntheticOnly:false,...methods(['get','list','create','compareAndSwap'])},authority:methods(['context','putAttempt','takeAttempt','commitSession','endSession','isSignedIn']),provider:methods(['redeem','discard']),adapter:methods(['resolveSession','isSessionCurrent','readProfile','readCatalog','authorizeProjects','authorizeAssets']),projectStore:methods(['list','versions','read','save','close']),assetStore:methods(['list','read','save','remove','close'])}
  const report=checkAdapterContracts(good,actual);assert.equal(report.productionReady,false);assert.equal(report.adapterEvidenceVerified,false);assert.equal(report.networkChecked,false);assert.deepEqual(seen,[])
  assert.throws(()=>checkAdapterContracts(good,{...actual,assetStore:{read(){}}}))
  const wrong={...actual,adapter:{...actual.adapter}};delete wrong.adapter.authorizeProjects;assert.throws(()=>checkAdapterContracts(good,wrong))
- assert.deepEqual(seen,[])
+ assert.throws(()=>checkAdapterContracts(good,{...actual,credentialVault:{...actual.credentialVault,syntheticOnly:true}}));assert.throws(()=>checkAdapterContracts(good,{...actual,vaultVerified:false}));assert.deepEqual(seen,[])
 })
 const sha=b=>createHash('sha256').update(b).digest('hex')
 function endpointDigest(){const p=path.join(ROOT,'studio','endpoint.json');return fs.existsSync(p)?sha(fs.readFileSync(p)):null}

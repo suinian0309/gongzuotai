@@ -7,11 +7,12 @@ const {createWebAccountRoutes,webSession}=require('./web-account-routes.cjs')
 const {createWebProjectRoutes}=require('./web-project-routes.cjs')
 const {createWebAssetRoutes}=require('./web-asset-routes.cjs')
 const {webCatalogRegistration}=require('./web-catalog-contract.cjs')
+const {siteFingerprint}=require('./web-grant-vault-contract.cjs')
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x))
 const fail=s=>{throw Error(s)}
 const ref=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{2,95}$/.test(s)&&!/(?:sk-|aat\.|art_|bearer|password|secret)/i.test(s)
-const REFS=['registrationEvidence','identityAuthority','providerGrant','accountAdapter','projectGrant','assetGrant','projectStore','assetStore','quotaAndRetentionPolicy','deletionCutoffPolicy','backupRestoreEvidence','rollbackPlan']
-const REG=['environment','region','tenantId','issuer','clientId','clientType','origin','callback','authorizationEndpoint','registrationVerified','scopes','webCatalog','webProjects','webAssets']
+const REFS=['registrationEvidence','identityAuthority','providerGrant','credentialVault','credentialVaultReview','accountAdapter','projectGrant','assetGrant','projectStore','assetStore','quotaAndRetentionPolicy','deletionCutoffPolicy','backupRestoreEvidence','rollbackPlan']
+const REG=['environment','region','tenantId','issuer','clientId','clientType','sub2apiClientType','origin','callback','authorizationEndpoint','registrationVerified','scopes','webCatalog','webProjects','webAssets']
 const AUTH=['context','putAttempt','takeAttempt','commitSession','endSession','isSignedIn'],PROVIDER=['redeem','discard'],ADAPTER=['resolveSession','isSessionCurrent','readProfile','readCatalog','authorizeProjects','authorizeAssets']
 const required=(obj,keys,label)=>{if(!obj||!keys.every(k=>typeof obj[k]==='function'))fail('Missing explicit '+label+' adapter contract')}
 const noCall=()=>fail('Preflight must never call a runtime adapter')
@@ -19,7 +20,7 @@ const shape=keys=>Object.fromEntries(keys.map(k=>[k,noCall]))
 function validatePlan(v){
  if(!exact(v,['format','version','mode','transport','registration','references','disabled'])||v.format!=='kejicode.studio.deployment-plan'||v.version!==1||v.mode!=='production-plan-only'||v.transport!=='direct-https-app')fail('Explicit production-only plan and TLS at application boundary required')
  if(!exact(v.registration,REG))fail('Exact public Web registration descriptor required; no extra fields/credentials')
- const r=v.registration;if(r.environment!=='production'||r.registrationVerified!==true||r.clientType!=='web'||!webSession.canonicalOrigin(r.origin)||!webSession.canonicalOrigin(r.issuer))fail('Registered HTTPS Web origin and fixed HTTPS issuer required')
+ const r=v.registration;if(r.environment!=='production'||r.registrationVerified!==true||r.clientType!=='web'||r.sub2apiClientType!=='web_confidential'||r.authorizationEndpoint!==r.issuer+'/app-oauth/authorize'||!webSession.canonicalOrigin(r.origin)||!webSession.canonicalOrigin(r.issuer))fail('Registered HTTPS Web origin and fixed HTTPS issuer required')
  for(const u of [r.origin,r.issuer]){const h=new URL(u).hostname;if(h==='localhost'||!h.includes('.')||/^\d+(?:\.\d+){3}$/.test(h)||h.includes('*'))fail('No loopback, IP or wildcard production origin')}
  if(!exact(r.webProjects,['registered'])||r.webProjects.registered!==true||!exact(r.webAssets,['registered'])||r.webAssets.registered!==true)fail('Independent project and asset grants must both be explicitly registered')
  if(!exact(r.webCatalog,['registered','models','mediaRead','mediaQuote','mediaTasks']))fail('Explicit read-only catalog capability flags required')
@@ -33,8 +34,10 @@ function validatePlan(v){
  return {status:'schema-valid-not-ready',origin:'https-registration-declared',productionReady:false,adapterEvidenceVerified:false,networkChecked:false}
 }
 function checkAdapterContracts(plan,actual){
- validatePlan(plan);if(!actual||!exact(actual,['authority','provider','adapter','projectStore','assetStore']))fail('Provide explicit in-process host contracts; no automatic loading')
- const {authority,provider,adapter,projectStore,assetStore}=actual,r=plan.registration
+ validatePlan(plan);if(!actual||!exact(actual,['authority','provider','adapter','projectStore','assetStore','credentialVault','vaultVerified']))fail('Provide explicit in-process host contracts; no automatic loading')
+ const {authority,provider,adapter,projectStore,assetStore,credentialVault,vaultVerified}=actual,r=plan.registration
+ if(vaultVerified!==true||!credentialVault||credentialVault.version!==1||credentialVault.siteKey!==siteFingerprint(r)||credentialVault.encrypted!==true||credentialVault.syntheticOnly!==false)fail('Explicit independently reviewed site-bound encrypted credential vault required')
+ required(credentialVault,['get','list','create','compareAndSwap'],'credential vault')
  required(authority,AUTH,'identity authority');required(provider,PROVIDER,'provider grant');required(adapter,ADAPTER,'shared trusted session and independent grants')
  required(projectStore,['list','versions','read','save','close'],'project store');required(assetStore,['list','read','save','remove','close'],'asset store')
  createWebIdentityRoutes({registration:r,authority,provider});createWebAccountRoutes({origin:r.origin,sites:[r],adapter})

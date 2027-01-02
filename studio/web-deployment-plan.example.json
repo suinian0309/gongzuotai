@@ -12,7 +12,7 @@
     "clientType": "web",
     "origin": "https://studio.example.invalid",
     "callback": "https://studio.example.invalid/studio/identity/callback",
-    "authorizationEndpoint": "https://issuer.example.invalid/oauth/authorize",
+    "authorizationEndpoint": "https://issuer.example.invalid/app-oauth/authorize",
     "registrationVerified": true,
     "scopes": [
       "profile",
@@ -31,7 +31,8 @@
     },
     "webAssets": {
       "registered": true
-    }
+    },
+    "sub2apiClientType": "web_confidential"
   },
   "references": {
     "registrationEvidence": "EXAMPLE-NOT-VERIFIED-registrationEvidence",
@@ -45,7 +46,9 @@
     "quotaAndRetentionPolicy": "EXAMPLE-NOT-VERIFIED-quotaAndRetentionPolicy",
     "deletionCutoffPolicy": "EXAMPLE-NOT-VERIFIED-deletionCutoffPolicy",
     "backupRestoreEvidence": "EXAMPLE-NOT-VERIFIED-backupRestoreEvidence",
-    "rollbackPlan": "EXAMPLE-NOT-VERIFIED-rollbackPlan"
+    "rollbackPlan": "EXAMPLE-NOT-VERIFIED-rollbackPlan",
+    "credentialVault": "EXAMPLE-NOT-VERIFIED-credential-vault",
+    "credentialVaultReview": "EXAMPLE-NOT-VERIFIED-credential-vault-review"
   },
   "disabled": {
     "mediaInvoke": true,

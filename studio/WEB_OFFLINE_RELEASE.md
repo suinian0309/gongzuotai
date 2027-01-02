@@ -22,8 +22,8 @@
 通过只返回 schema-valid-not-ready / productionReady=false，不等于线上已经登记、适配器真实或上线批准。非零为不符合要求。计划必须包括：
 
 - 明确已登记的 HTTPS Web origin、固定 HTTPS issuer、原站回调、客户端及授权端点；环境为 production，权限为已核准只读能力。应用边界必须实际 TLS；当前身份代码检查 socket.encrypted，不能用伪造代理头来代替。媒体调用/支付与两个 synthetic lab 必须关闭。
-- 身份 authority、真实 provider grant、共享受信 server-owned session adapter，账户读取、目录读取、独立项目/素材权限，受控持久存储、区域/租户/用户绑定，明确控制配额/长期保留、删除截止点、备份恢复及回退证据的**不含凭据引用**。不存在可运行的自动生产配置或默认真实 adapter。
-- 未来生产宿主若持有真实已审核适配器，可显式调用工具的 checkAdapterContracts(plan, actual) 确认实际提供的对象具有合同所要求的方法（会复用正式路由构造器，仅检查结构，不执行方法、不打开 DB、不联网、不绑定端口、不挂载服务）。方法存在仍不能证明真实授权、原子撤销、隔离、持久化，结果永远 productionReady=false。不能将此工具转为自动部署。
+- 身份 authority、真实 provider grant、site-bound 加密 credential vault 及独立审查、共享受信 server-owned session adapter，账户读取、目录读取、独立项目/素材权限，受控持久存储、区域/租户/用户绑定，明确控制配额/长期保留、删除截止点、备份恢复及回退证据的**不含凭据引用**。不存在可运行的自动生产配置或默认真实 adapter。
+- 未来生产宿主若持有真实已审核适配器，可显式调用工具的 checkAdapterContracts(plan, actual) 确认实际提供的 site-bound 已审查非合成加密 vault 以及各对象具有合同所要求的方法（会复用正式路由构造器，仅检查结构，不执行方法、不打开 DB、不联网、不绑定端口、不挂载服务）。方法存在仍不能证明真实授权、原子撤销、隔离、持久化，结果永远 productionReady=false。不能将此工具转为自动部署。实际可注入 HTTPS 路由装配合同另见 WEB_HOST_COMPOSITION.md；默认关闭且必须独立取得真实宿主和适配器。
 - 上线前必须通过真实注册站/指定环境、两独立受控账户的登录/退出/权限、只读报价、工程/素材/画布隔离及恢复；生产容量/速率、磁盘保护、备份/删除留存、真实合法模型供应及中转站唯一现金账本后的开关均需单独批准。勿读取或传递用户密钥，勿将声明参考当批准。
 
 ## 可逆发布及回退清单（只准备，不操作服务）
