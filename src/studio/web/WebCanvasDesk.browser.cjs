@@ -58,13 +58,14 @@ async function exercise(){
  if(sessionStorage.getItem('canvas-phase')==='restored'){
   await act(()=>nodeElements().length===3&&document.querySelectorAll('.react-flow__edge').length===1,'reloaded local IndexedDB version')
   const doc=await exportDoc();assert(doc.nodes[0].text==='本机原创提示内容','restored text missing');assert(doc.edges.length===1&&doc.nodes.some(n=>n.kind==='image'),'restored image/edge missing')
-  assert(doc.viewport.zoom>1,'restored zoom missing');assert(doc.nodes[0].position.x>48,'restored drag missing');return fetch('/result',{method:'POST',body:'PASS'})
+  assert(doc.viewport.zoom>1,'restored zoom missing');assert(doc.nodes[0].position.x>48&&doc.nodes[0].width>300,'restored drag/size missing');return fetch('/result',{method:'POST',body:'PASS'})
  }
  await click('＋ 文字节点');await click('＋ 文字节点');await act(()=>nodeElements().length===2,'two nodes')
  textInput(nodeElements()[0].querySelector('textarea'),'本机原创提示内容');textInput(nodeElements()[1].querySelector('input'),'第二步');await sleep(80)
  await click('带入创作',nodeElements()[0]);assert(promptUsed==='本机原创提示内容','prompt callback missing')
  const before=nodeElements()[0].style.transform;await drag(nodeElements()[0].querySelector('.ks-canvas-node-handle'),80,46)
  await act(()=>nodeElements()[0].style.transform!==before,'node drag')
+ const resize=await act(()=>nodeElements()[0].querySelector('.react-flow__resize-control.handle.bottom.right'),'resize handle');const beforeWidth=nodeElements()[0].getBoundingClientRect().width;await drag(resize,50,32);await act(()=>nodeElements()[0].getBoundingClientRect().width>beforeWidth+20,'node resize')
  const values=nodeElements().map(n=>n.dataset.id);select('起点节点',values[0]);select('终点节点',values[1]);await click('连接节点')
  await act(()=>document.querySelectorAll('.react-flow__edge').length===1,'visible edge')
  const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvGyAAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0))
@@ -72,7 +73,7 @@ async function exercise(){
  await act(()=>nodeElements().length===3,'local image node');await act(()=>document.querySelector('.ks-canvas-node img')?.src.startsWith('data:image/'),'embedded image rendered')
  const zoomIn=await act(()=>document.querySelector('.react-flow__controls-zoomin'),'zoom control');zoomIn.click()
  await act(()=>{const n=document.querySelector('.ks-canvas-connect>span')?.textContent;return n&&/1[1-9]\d%|[2-3]\d\d%/.test(n)},'viewport zoom')
- const original=await exportDoc();assert(original.nodes.length===3&&original.edges.length===1&&original.nodes[0].position.x>48&&original.viewport.zoom>1,'exported graph missing state')
+ const original=await exportDoc();assert(original.nodes.length===3&&original.edges.length===1&&original.nodes[0].position.x>48&&original.nodes[0].width>300&&original.viewport.zoom>1,'exported graph missing state')
  await click('新画布');await act(()=>nodeElements().length===0,'new draft')
  const bad={...original,nodes:original.nodes.map(n=>n.kind==='image'?{...n,image:'https://example.invalid/untrusted.png'}:n)}
  chooseFile('选择画布包',new File([JSON.stringify(bad)],'bad.json',{type:'application/json'}))
@@ -109,7 +110,7 @@ async function main(){
   const timer=setTimeout(()=>finish('timed out'),42000)
   let result;try{result=await done}finally{clearTimeout(timer);child.kill()}
   if(result!=='PASS')throw Error(result)
-  console.log(process.argv.includes('--narrow')?'PASS: narrow Web canvas viewport + add/edit/export.':'PASS: React Flow nodes + text/image + drag + edge + zoom + export + import precheck + IndexedDB save/open/reload.')
+  console.log(process.argv.includes('--narrow')?'PASS: narrow Web canvas viewport + add/edit/export.':'PASS: React Flow nodes + text/image + drag/resize + edge + zoom + export + import precheck + IndexedDB save/open/reload.')
  }finally{server.close();try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200})}catch{}}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1})
