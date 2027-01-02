@@ -33,7 +33,7 @@ function cfg(registration) {
 }
 const identityHeaders=['authorization','x-user','x-user-id','x-forwarded-user','x-tenant','x-tenant-id','x-session-id','x-kejicode-group','x-group-id','x-region','x-site']
 function validContext(x){return x&&ref(x.browserRef)&&ref(x.generation)}
-function view(res,signed,site){
+function view(res,signed,site,catalogEntry){
   // Preserve Origin on same-site form POSTs without forwarding a referrer across origins.
   res.setHeader('Referrer-Policy','same-origin')
   // A start form redirects to this one registered authorization service; no wildcard destinations.
@@ -41,7 +41,7 @@ function view(res,signed,site){
   res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8')
   const detail=signed?'本浏览器已登录。退出会使本次会话失效。':'登录后仅查看账户、余额和用量。此操作不生成作品、不扣费。'
   const action=signed?END:START, btn=signed?'退出此会话':'继续到本站授权'
-  res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio · 账户授权</title><main><h1>Studio 账户</h1><p>'+detail+'</p><p>已登记授权站：'+esc(site.issuer)+'</p><form method="post" action="'+action+'"><button type="submit">'+btn+'</button></form><p><a href="/">返回工作台</a></p></main></html>')
+  res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio · 账户授权</title><main><h1>Studio 账户</h1><p>'+detail+'</p><p>已登记授权站：'+esc(site.issuer)+'</p><form method="post" action="'+action+'"><button type="submit">'+btn+'</button></form>'+(signed&&catalogEntry?'<p><a href="/studio/identity/catalog">单独授权目录与报价</a></p>':'')+'<p><a href="/">返回工作台</a></p></main></html>')
 }
 /**
  * The host owns the real login, browser cookie, transaction store and upstream token lifecycle.
@@ -49,7 +49,7 @@ function view(res,signed,site){
  * delegated exclusively to commitSession, which MUST compare the exact live generation atomically.
  * consume is an atomic, exact-browser/state/site/generation one-shot. Never take identity from URL.
  */
-function createWebIdentityRoutes({registration,authority,provider,clock=Date.now,timeoutMs=8000}={}) {
+function createWebIdentityRoutes({registration,authority,provider,clock=Date.now,timeoutMs=8000,catalogEntry=false}={}) {
   let site
   if(registration||authority||provider) {
     if(!registration||!authority||!provider)throw Error('Incomplete Web identity registration')
@@ -84,7 +84,7 @@ function createWebIdentityRoutes({registration,authority,provider,clock=Date.now
       const ctx=await call(()=>authority.context(req,res,{site,bootstrap:path===ROOT,signal}))
       if(!validContext(ctx)){say(res,401,'请从工作台账户入口重新登录。');return true}
       const browser={browserRef:ctx.browserRef,generation:ctx.generation}
-      if(path===ROOT){const signed=await call(()=>authority.isSignedIn(browser,{site,signal}));if(typeof signed!=='boolean')throw Error('Invalid session response');view(res,signed,site);return true}
+      if(path===ROOT){const signed=await call(()=>authority.isSignedIn(browser,{site,signal}));if(typeof signed!=='boolean')throw Error('Invalid session response');view(res,signed,site,catalogEntry===true);return true}
       if(path===END){
         const done=await call(()=>authority.endSession(browser,{site,signal,req,res}))
         if(done!==true){say(res,401,'会话已变更，请刷新。');return true}

@@ -160,6 +160,9 @@ function createWebAccountRoutes({origin,sites=[],adapter,timeoutMs=8000}={}){
    if(resolved.state==='signed-out')return send(res,401,envelope('signed-out',env))
    if(resolved.state==='expired')return send(res,401,envelope('expired',env))
    if(resolved.state==='unavailable')return send(res,501,envelope('unavailable'))
+   // A distinct, registered read-only grant can be absent while the primary
+   // account is still authenticated. Do not misreport account sign-out.
+   if(resolved.state==='forbidden')return send(res,403,envelope('forbidden'))
    if(resolved.state!=='authenticated')invalid()
    const binding=bindingOf(resolved.binding)
    const registration=registrations.find(s=>sameSite(s,binding))

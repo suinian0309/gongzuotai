@@ -37,8 +37,8 @@ function secureFile(directory){
 /** All objects returned from this module are server-side; synthetic profile
  * callbacks receive only a validated binding. No environment keys, public
  * URLs, production registration, real tokens or provider HTTP calls. */
-function openSyntheticWebIdentity({mode,registration,directory,readProfile,grantAvailable,bindGrant,retireGrant,clock=Date.now,maxContexts=512,maxAttempts=3,contextTtlMs=600000,sessionTtlMs=86400000}={}){
- if(mode!=='synthetic-loopback'||typeof readProfile!=='function'||grantAvailable!==undefined&&typeof grantAvailable!=='function'||bindGrant!==undefined&&typeof bindGrant!=='function'||retireGrant!==undefined&&typeof retireGrant!=='function'||!limit(maxContexts,1,4096)||!limit(maxAttempts,1,8)||
+function openSyntheticWebIdentity({mode,registration,directory,readProfile,grantAvailable,bindGrant,retireGrant,onSessionRetired,clock=Date.now,maxContexts=512,maxAttempts=3,contextTtlMs=600000,sessionTtlMs=86400000}={}){
+ if(mode!=='synthetic-loopback'||typeof readProfile!=='function'||grantAvailable!==undefined&&typeof grantAvailable!=='function'||bindGrant!==undefined&&typeof bindGrant!=='function'||retireGrant!==undefined&&typeof retireGrant!=='function'||onSessionRetired!==undefined&&typeof onSessionRetired!=='function'||!limit(maxContexts,1,4096)||!limit(maxAttempts,1,8)||
     !limit(contextTtlMs,300000,3600000)||!limit(sessionTtlMs,1000,86400000))throw Error('Explicit local synthetic store configuration required')
  const site=validateRegistration(registration), pin=digest(JSON.stringify([site.origin,site.callback,site.authorizationEndpoint,site.environment,site.region,site.tenantId,site.issuer,site.clientId,SCOPES]))
  const cookieName='__Host-studio_synthetic_'+pin.slice(0,12)
@@ -73,7 +73,7 @@ function openSyntheticWebIdentity({mode,registration,directory,readProfile,grant
  function binding(row){return row?.session_ref?webSession.bindingOf({...site,sessionRef:row.session_ref,generation:row.generation,subject:row.subject,scopes:SCOPES,expiresAt:row.expires_at}):null}
  function grantLive(row){return !row?.grant_ref||grantAvailable===undefined||grantAvailable(row.grant_ref,binding(row))===true}
  function queue(refValue,when){run(`INSERT INTO grant_cleanup VALUES(?,?,'queued') ON CONFLICT(grant_ref) DO UPDATE SET due_at=MIN(due_at,excluded.due_at),kind='queued'`,refValue,when)}
- function remove(row,when){if(row.grant_ref){if(retireGrant!==undefined)try{retireGrant(row.grant_ref,binding(row))}catch{/* Authority still invalidates and durable queue retries cleanup. */}queue(row.grant_ref,when)}run('DELETE FROM contexts WHERE browser_ref=?',row.browser_ref)}
+ function remove(row,when){if(row.session_ref&&onSessionRetired)try{onSessionRetired(binding(row))}catch{/* Catalog adapter must independently recheck and reconcile the base authority. */}if(row.grant_ref){if(retireGrant!==undefined)try{retireGrant(row.grant_ref,binding(row))}catch{/* Authority still invalidates and durable queue retries cleanup. */}queue(row.grant_ref,when)}run('DELETE FROM contexts WHERE browser_ref=?',row.browser_ref)}
  function sweep(when){for(const row of all('SELECT * FROM contexts WHERE expires_at<=?',when))remove(row,when);run('DELETE FROM attempts WHERE expires_at<=?',when)}
  function liveBrowser(b,when){const row=fetchContext(b);if(row&&(row.expires_at<=when||!grantLive(row))){remove(row,when);return undefined}return row}
  const authority={

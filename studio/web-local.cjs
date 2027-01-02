@@ -3,6 +3,7 @@ const http=require('node:http')
 const {createWebAccountRoutes}=require('./web-account-routes.cjs')
 const {createWebProjectRoutes}=require('./web-project-routes.cjs')
 const identityRoutes=require('./web-identity-routes.cjs').createWebIdentityRoutes() // no Web registration on local preview
+const catalogIdentityRoutes=require('./web-catalog-identity.cjs').disabledCatalogIdentityRoutes() // no independent catalog registration
 const {createWebDialogueRoutes,DIALOGUE_PATH}=require('./web-dialogue-routes.cjs')
 const {createMediaLabRoutes,MEDIA_LAB_PATH}=require('./web-media-lab-routes.cjs')
 const {join}=require('node:path')
@@ -28,7 +29,7 @@ http.createServer(async(r,res)=>{
  const fail=code=>{res.writeHead(code);res.end()}
  if(r.headers.host!==host)return fail(403)
  try{
-   if(await identityRoutes(r,res))return
+   if(await identityRoutes(r,res)||await catalogIdentityRoutes(r,res))return
    if(typeof r.url==='string'&&(r.url==='/studio/api/assets'||r.url.startsWith('/studio/api/assets/')))return await assetRoutes(r,res)
    if(typeof r.url==='string'&&r.url.startsWith(MEDIA_LAB_PATH+'/'))return await mediaLabRoutes(r,res)
    if(typeof r.url==='string'&&r.url.startsWith(DIALOGUE_PATH+'/'))return await dialogueRoutes(r,res)

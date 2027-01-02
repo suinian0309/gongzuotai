@@ -11,6 +11,7 @@ const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
 const only=(x,fields)=>isObject(x)&&Object.keys(x).every(k=>fields.includes(k))
 const invalid=()=>{throw Error('Invalid Web grant vault record')}
 const siteFingerprint=s=>createHash('sha256').update(JSON.stringify(['studio-web-confidential-grant-v1',s.origin,s.callback,s.authorizationEndpoint,s.environment,s.region,s.tenantId,s.issuer,s.clientId,['balance:read','profile','usage:read']])).digest('hex')
+const catalogSiteFingerprint=s=>createHash('sha256').update(JSON.stringify(['studio-web-catalog-confidential-grant-v1',s.origin,s.callback,s.authorizationEndpoint,s.environment,s.region,s.tenantId,s.issuer,s.clientId,s.groupId,['media:quote','media:read','models:read','profile']])).digest('hex')
 function normalizeRecord(r){
  if(!isObject(r))invalid()
  if(r.state==='revoked'){if(!only(r,['state','retiredAt'])||!time(r.retiredAt))invalid();return {state:'revoked',retiredAt:r.retiredAt}}
@@ -45,4 +46,4 @@ function createMemoryGrantVault(siteKey){
   compareAndSwap(ref,revision,input){const row=rows.get(ref),record=normalizeRecord(input);if(!row||row.revision!==revision||!legalUpdate(row.record,record))return false;rows.set(ref,{ref,revision:revision+1,record});return true}
  })
 }
-module.exports={siteFingerprint,normalizeRecord,legalUpdate,grantReference,tokenValue,createMemoryGrantVault}
+module.exports={siteFingerprint,catalogSiteFingerprint,normalizeRecord,legalUpdate,grantReference,tokenValue,createMemoryGrantVault}

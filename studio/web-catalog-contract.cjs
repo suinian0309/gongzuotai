@@ -41,10 +41,10 @@ function parseCatalogRequest(url){
 function webCatalogRegistration(v,clientId){
  if(v===undefined)return undefined
  if(clientId==='gongzuotai')throw Error('Desktop-only application is not a registered Web catalog client')
- if(!object(v)||Object.keys(v).some(k=>!['registered','models','mediaRead','mediaQuote','mediaTasks'].includes(k))||
-    v.registered!==true||v.models!==true||typeof v.mediaRead!=='boolean'||typeof v.mediaQuote!=='boolean'||v.mediaQuote&&!v.mediaRead||v.mediaTasks!==undefined&&(typeof v.mediaTasks!=='boolean'||v.mediaTasks&&!v.mediaRead))
+ if(!object(v)||Object.keys(v).some(k=>!['registered','models','mediaRead','mediaQuote','mediaTasks','modelCatalogPath'].includes(k))||
+    v.registered!==true||v.models!==true||typeof v.mediaRead!=='boolean'||typeof v.mediaQuote!=='boolean'||v.mediaQuote&&!v.mediaRead||v.mediaTasks!==undefined&&(typeof v.mediaTasks!=='boolean'||v.mediaTasks&&!v.mediaRead)||v.modelCatalogPath!==undefined&&(v.modelCatalogPath!=='/api/v1/app-oauth/models'||v.mediaTasks===true||v.mediaRead!==true||v.mediaQuote!==true))
   throw Error('Catalog requires an existing explicitly registered Web client and its read capabilities')
- return {registered:true,models:true,mediaRead:v.mediaRead,mediaQuote:v.mediaQuote,...(v.mediaTasks?{mediaTasks:true}:{})}
+ return {registered:true,models:true,mediaRead:v.mediaRead,mediaQuote:v.mediaQuote,...(v.mediaTasks?{mediaTasks:true}:{}),...(v.modelCatalogPath?{modelCatalogPath:v.modelCatalogPath}:{})}
 }
 function sameCatalogQuery(a,b){
  return object(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>Object.prototype.hasOwnProperty.call(a,k)&&a[k]===v)
@@ -52,7 +52,7 @@ function sameCatalogQuery(a,b){
 function body(raw){if(!object(raw)||raw.code!==0||!object(raw.data))bad();return raw.data}
 function groupsProjection(binding,registration,raw){
  const v=body(raw)
- if(!Array.isArray(v.groups)||v.groups.length>128||v.model_catalog_path!=='/v1/models'||v.group_header!=='X-KejiCode-Group'||
+ if(!Array.isArray(v.groups)||v.groups.length>128||v.model_catalog_path!==(registration.modelCatalogPath||'/v1/models')||v.group_header!=='X-KejiCode-Group'||
     typeof v.media_read!=='boolean'||typeof v.media_quote!=='boolean'||v.media_invoke!==false)bad()
  const seen=new Set(),groupSet=new Set(binding.allowedGroupIds)
  const groups=v.groups.map(item=>{

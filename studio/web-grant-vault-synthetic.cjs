@@ -4,20 +4,21 @@
 const fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite')
 const {randomBytes,createCipheriv,createDecipheriv}=require('node:crypto')
 const {webSession}=require('./web-account-routes.cjs'),{fixturePair}=require('./web-identity-fixture-net.cjs')
-const {siteFingerprint,normalizeRecord,legalUpdate,grantReference}=require('./web-grant-vault-contract.cjs')
+const {siteFingerprint,catalogSiteFingerprint,normalizeRecord,legalUpdate,grantReference}=require('./web-grant-vault-contract.cjs')
 const invalid=()=>{throw Error('Synthetic Web credential vault unavailable or authentication failed')}
-function privateFile(dir){
+function privateFile(dir,purpose){
  if(process.platform==='win32'||!path.isAbsolute(dir))invalid() // POSIX owner mode verified only; no unverified Windows ACL assumption.
  const d=fs.lstatSync(dir);if(!d.isDirectory()||d.isSymbolicLink()||d.uid!==process.getuid()||(d.mode&0o077)!==0)invalid()
- const file=path.join(dir,'web-grants-encrypted.sqlite')
+ const file=path.join(dir,purpose==='catalog'?'web-catalog-grants-encrypted.sqlite':'web-grants-encrypted.sqlite')
  try{const fd=fs.openSync(file,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);fs.closeSync(fd)}catch(e){if(e.code!=='EEXIST')invalid()}
  const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.uid!==process.getuid()||(s.mode&0o077)!==0)invalid();return file
 }
-function openSyntheticEncryptedGrantVault({mode,registration,directory,keyId,key}={}){
- if(mode!=='synthetic-encrypted-loopback'||!registration||registration.synthetic!==true||registration.registrationVerified!==true||registration.clientType!=='web'||registration.sub2apiClientType!=='web_confidential'||
- registration.environment!=='b-test'||!fixturePair(registration.origin,registration.issuer)||registration.callback!==registration.origin+'/studio/identity/callback'||registration.authorizationEndpoint!==registration.issuer+'/app-oauth/authorize'||
- !Array.isArray(registration.scopes)||[...registration.scopes].sort().join(' ')!=='balance:read profile usage:read'||typeof keyId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(keyId)||!Buffer.isBuffer(key)||key.length!==32)invalid()
- webSession.siteOf(registration);const pin=siteFingerprint(registration),db=new DatabaseSync(privateFile(directory)),secret=Buffer.from(key);let closed=false
+function openSyntheticEncryptedGrantVault({mode,registration,directory,keyId,key,purpose='account'}={}){
+ const catalog=purpose==='catalog';if(!catalog&&purpose!=='account')invalid()
+ if(mode!=='synthetic-encrypted-loopback'||!registration||registration.synthetic!==true||registration.registrationVerified!==true||registration.clientType!=='web'||registration.sub2apiClientType!==(catalog?'web_catalog_confidential':'web_confidential')||
+ registration.environment!=='b-test'||!fixturePair(registration.origin,registration.issuer)||registration.callback!==registration.origin+(catalog?'/studio/identity/catalog/callback':'/studio/identity/callback')||registration.authorizationEndpoint!==registration.issuer+'/app-oauth/authorize'||
+ !Array.isArray(registration.scopes)||[...registration.scopes].sort().join(' ')!==(catalog?'media:quote media:read models:read profile':'balance:read profile usage:read')||catalog&&(!Number.isSafeInteger(registration.groupId)||registration.groupId<=0)||typeof keyId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(keyId)||!Buffer.isBuffer(key)||key.length!==32)invalid()
+ webSession.siteOf(registration);const pin=(catalog?catalogSiteFingerprint:siteFingerprint)(registration),db=new DatabaseSync(privateFile(directory,purpose)),secret=Buffer.from(key);let closed=false
  const run=(sql,...v)=>db.prepare(sql).run(...v),get=(sql,...v)=>db.prepare(sql).get(...v),all=(sql,...v)=>db.prepare(sql).all(...v)
  function tx(fn){db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}
  const aad=(ref,rev)=>Buffer.from(JSON.stringify(['studio-grant-encrypted-v1',pin,keyId,ref,rev]),'utf8')
