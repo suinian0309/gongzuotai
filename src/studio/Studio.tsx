@@ -688,5 +688,5 @@ export function Studio({send,legacy,workspaceHost,accountHost,webSurface=false}:
     if(r==='drama'){const existing=projects.find(p=>p.type==='video');setActiveId(existing?.id||'')}
     open(target)
   }
-  return webSurface?<Suspense fallback={<div role="status">正在打开创作空间…</div>}><WebStudioSurface workspace={{works,projects,logs,task,batchQueue}} existing={nativeView} onTool={navigateWebTool} onProject={p=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||busy||live.current.projects.length>=maxProjects)return false;const next=[p,...live.current.projects];live.current={...live.current,projects:next};setProjects(next);setActiveId(p.id);return true}}/></Suspense>:nativeView
+  return webSurface?<Suspense fallback={<div role="status">正在打开创作空间…</div>}><WebStudioSurface workspace={{works,projects,logs,task,batchQueue}} existing={nativeView} onTool={navigateWebTool} onOpenProject={id=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||!live.current.projects.some(p=>p.id===id))return false;setActiveId(id);return true}} onProject={p=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||busy||live.current.projects.length>=maxProjects)return false;const next=[p,...live.current.projects];live.current={...live.current,projects:next};setProjects(next);setActiveId(p.id);return true}}/></Suspense>:nativeView
 }

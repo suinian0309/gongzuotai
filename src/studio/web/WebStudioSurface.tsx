@@ -1,4 +1,4 @@
-import {lazy,Suspense,useCallback,useEffect,useRef,useState,type ComponentType,type ReactNode} from 'react'
+import {lazy,Suspense,useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import {List,X,ArrowRight,Sun,Moon,ArrowLeft} from '@phosphor-icons/react'
 import type {Workspace} from '../workspace'
 import type {StudioProject} from '../workflows'
@@ -12,17 +12,16 @@ import {readWebRoute,webLabels,legacyDestination,type WebRoute} from './webRoute
 import {makeReview,acceptReview,type DemoDraft,type RehearsalReview} from './webRehearsal'
 import './webStudio.css'
 const WebReference=lazy(()=>import('./WebReferenceDesk').then(x=>({default:x.WebReferenceDesk})))
+const WebSkills=lazy(()=>import('./WebSkillLibrary').then(x=>({default:x.WebSkillLibrary})))
 const WebCreator=lazy(()=>import('./WebCreatorDesk'))
-type CanvasProps={onUsePrompt?:(s:string)=>void}
-const canvasParts=import.meta.glob<{WebCanvasDesk:ComponentType<CanvasProps>}>('./WebCanvasDesk.tsx');const canvasLoad=canvasParts['./WebCanvasDesk.tsx'];const WebCanvas=canvasLoad?lazy(()=>canvasLoad().then(x=>({default:x.WebCanvasDesk}))):undefined
-type DirectorProps={onCreateProject:(p:StudioProject)=>boolean;onOpenWorkshop:()=>void}
-const directorParts=import.meta.glob<{WebDirectorDesk:ComponentType<DirectorProps>}>('./WebDirectorDesk.tsx');const directorLoad=directorParts['./WebDirectorDesk.tsx'];const WebDirector=directorLoad?lazy(()=>directorLoad().then(x=>({default:x.WebDirectorDesk}))):undefined
-const WebProfile=lazy(()=>import('../WebProfileDesk').then(x=>({default:x.WebProfileDesk})))
-type Props={workspace:Workspace;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;existing:ReactNode}
+const WebCanvas=lazy(()=>import('./WebCanvasDesk').then(x=>({default:x.WebCanvasDesk})))
+const WebDirector=lazy(()=>import('./WebDirectorDesk').then(x=>({default:x.WebDirectorDesk})))
+const WebAccount=lazy(()=>import('./WebAccountSurface').then(x=>({default:x.WebAccountSurface})))
+type Props={workspace:Workspace;onTool:(route:WebRoute)=>void;onProject:(p:StudioProject)=>boolean;onOpenProject:(id:string)=>boolean;existing:ReactNode}
 const navbar:WebRoute[]=['home','create','drama','canvas','models','projects','assets','tasks']
 function sessionDemo(){try{return sessionStorage.getItem('kc.web.preview.mode.v1')==='on'}catch{return false}}
 function themeOf(){try{return localStorage.getItem('kc.web.appearance.v1')==='dark'?'dark':'light'}catch{return 'light'}}
-export function WebStudioSurface({workspace,onTool,onProject,existing}:Props){
+export function WebStudioSurface({workspace,onTool,onProject,onOpenProject,existing}:Props){
  const [route,change]=useState<WebRoute>(()=>readWebRoute(location.hash)),[mobile,menu]=useState(false),[theme,themes]=useState(themeOf),[ann,announcements]=useState(false)
  const [demo,toggle]=useState(sessionDemo),[review,setReview]=useState<RehearsalReview>(),[error,message]=useState(''),[revision,rev]=useState(0)
  const [models,setCatalog]=useState<import('./WebCreatorDesk').WebModel[]>([]),[prefill,refill]=useState<{id:string;text:string}>()
@@ -42,20 +41,19 @@ export function WebStudioSurface({workspace,onTool,onProject,existing}:Props){
  <nav aria-label="网站主导航" className={mobile?'open':''}>{navbar.map(r=><a key={r} href={'#/'+r} aria-current={route===r?'page':undefined} onClick={()=>menu(false)}>{webLabels[r]}</a>)}</nav>
  <div className="kw-header-ops"><button className="kw-mini" aria-label="站点说明" aria-expanded={ann} onClick={()=>announcements(!ann)}>说明</button><button className="kw-icon" aria-label={theme==='light'?'切换深色主题':'切换浅色主题'} onClick={()=>{const next=theme==='light'?'dark':'light';themes(next);try{localStorage.setItem('kc.web.appearance.v1',next)}catch{}}}>{theme==='light'?<Moon size={17}/>:<Sun size={17}/>}</button><a href="#/profile" className={route==='profile'?'kw-person current':'kw-person'}>个人中心</a><button aria-expanded={mobile} aria-label="展开或收起导航" className="kw-mobile-toggle" onClick={()=>menu(!mobile)}>{mobile?<X/>:<List/>}</button></div></header>
  {ann&&<aside className="kw-announce"><b>本次预览说明</b> 项目、作品和演示账务分别保存。真实跨设备同步、充值和计费尚未开放。<button onClick={()=>announcements(false)}>关闭说明</button></aside>}
- <div id="kw-main" tabIndex={-1}><ErrorBoundary resetKey={route} fallback={(_,reset)=><section className="kw-panel" role="alert"><h2>这个页面没有正常打开</h2><p>没有触发新的订单。你可以保留工作区数据，重试或回到首页。</p><button onClick={reset}>重试当前页面</button><button onClick={()=>go('home')}>回到首页</button></section>}>{route==='home'&&<WebDiscover go={go}/>}
+ <div id="kw-main" tabIndex={-1}><ErrorBoundary resetKey={route} fallback={(_,reset)=><section className="kw-panel" role="alert"><h2>这个页面没有正常打开</h2><p>没有触发新的订单。你可以保留工作区数据，重试或回到首页。</p><button onClick={reset}>重试当前页面</button><button onClick={()=>go('home')}>回到首页</button></section>}>{route==='home'&&<WebDiscover go={go} projects={workspace.projects} onResume={id=>{const ok=onOpenProject(id);if(ok)go('projects');return ok}}/>}
  {editor&&<section className="kw-editor"><div className="kw-network-note">{demo?<><b>本机流程演示</b> · 无真实调用、无扣费。<button onClick={()=>go('tasks')}>查看演示记录</button></>:<><b>真实站点尚未授权</b> · 未取得目录或费用，不会提交。<button onClick={()=>setDemo(true)}>开启本机演示目录</button></>}</div>
- <Suspense fallback={<p role="status">正在打开创作台…</p>}><WebCreator mode={route==='models'?'models':'create'} catalog={models} prefill={prefill} onReview={order} onModeChange={m=>go(m)} onNavigate={go} /></Suspense>
+ <Suspense fallback={<p role="status">正在打开创作台…</p>}><WebCreator mode={route==='models'?'models':'create'} catalog={models} prefill={prefill} onReview={order} onModeChange={m=>go(m)} assets={workspace.works.map(w=>({id:w.id,label:w.prompt.slice(0,120)||'未命名作品',kind:w.kind===1?'image':w.kind===2?'video':'text'}))} onNavigate={r=>go(r==='status'?'profile':r)} /></Suspense>
 </section>}
  {route==='reference'&&<Suspense fallback={<p>正在打开本机参考分析…</p>}><WebReference onBrief={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
- {route==='profile'&&<Suspense fallback={<p>正在打开个人中心…</p>}><WebProfile workspace={workspace} onConnect={()=>go('settings')}/></Suspense>}
- {route==='canvas'&&!WebCanvas&&<section className="kw-panel"><h1>无限画布</h1><p>当前构建未包含画布组件；原有项目未受影响。</p><button onClick={()=>go('projects')}>返回项目工坊</button></section>}
- {route==='canvas'&&WebCanvas&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
- {route==='drama'&&WebDirector&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
- {route==='drama'&&!WebDirector&&<section className="kw-panel kw-drama"><small>STORY ROOM</small><h1>短剧片场</h1><p>在下方选择 AI 视频工坊，编辑剧本、镜头、参考素材和字幕。可输出本机无声样片，不等于模型已生成成片。</p></section>}
+ {route==='profile'&&<Suspense fallback={<p>正在打开个人中心…</p>}><WebAccount workspace={workspace}/></Suspense>}
+ {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
+ {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
  {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}
+ {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='help'&&<WebHelp go={go}/>}
- {legacy&&(route!=='drama'||!WebDirector)&&<div className="kw-existing">{existing}</div>}
+ {legacy&&route!=='drama'&&<div className="kw-existing">{existing}</div>}
  {error&&<p className="kw-alert" role="alert">{error}</p>}
  {review&&<WebReviewDialog value={review} error={error} cancel={()=>{setReview(undefined);message('')}} confirm={confirm}/>}</ErrorBoundary></div>
- <footer className="kw-footer"><b>KejiCode Studio</b><div>{(['help','inspiration','profile','tasks'] as const).map(r=><a key={r} href={'#/'+r}>{webLabels[r]}</a>)}</div></footer></div>
+ <footer className="kw-footer"><b>KejiCode Studio</b><div>{(['help','skills','inspiration','profile','tasks'] as const).map(r=><a key={r} href={'#/'+r}>{webLabels[r]}</a>)}</div></footer></div>
 }

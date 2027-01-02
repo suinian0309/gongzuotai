@@ -1,0 +1,25 @@
+import {useCallback,useEffect,useRef,useState} from 'react'
+import type {Workspace} from '../workspace'
+import {WebProfileDesk} from '../WebProfileDesk'
+import {loadWebAccountProfile,type WebAccountLoadResult,type WebAccountLoadStatus} from './webAccountClient'
+
+const captions:Record<WebAccountLoadStatus|'loading',string>={
+ loading:'正在向本站读取账户状态…',ready:'已按当前本站会话读取账户。', 'signed-out':'此浏览器尚未登录本站。',
+ expired:'本站会话已过期。',unavailable:'本入口尚未注册 Web 登录；不需要在这里输入 API Key。',
+ offline:'设备离线，已隐藏上次的账户资料。','network-error':'无法连接本站，未保留旧账户资料。',
+ 'service-error':'账户服务暂时不可用。','invalid-response':'本站返回的账户资料未通过校验。',aborted:'读取已取消。'}
+export function WebAccountSurface({workspace}:{workspace:Workspace}){
+ const [value,set]=useState<WebAccountLoadResult|undefined>(),[status,state]=useState<WebAccountLoadStatus|'loading'>('loading')
+ const current=useRef<AbortController>(),epoch=useRef(0)
+ const clear=useCallback(()=>{epoch.current++;current.current?.abort();current.current=undefined;set(undefined)},[])
+ const refresh=useCallback(()=>{clear();const generation=epoch.current,ctrl=new AbortController();current.current=ctrl;state('loading')
+  void loadWebAccountProfile(ctrl.signal).then(v=>{if(!ctrl.signal.aborted&&epoch.current===generation){set(v);state(v.status)}},()=>{if(!ctrl.signal.aborted&&epoch.current===generation)state('network-error')})
+ },[clear])
+ useEffect(()=>{refresh();const onVis=()=>{if(document.visibilityState==='hidden'){clear();state('aborted')}else refresh()}
+  const off=()=>{clear();state('offline')};const pagehide=()=>{clear();state('aborted')};const pageshow=(e:PageTransitionEvent)=>{if(e.persisted)refresh()}
+  document.addEventListener('visibilitychange',onVis);window.addEventListener('offline',off);window.addEventListener('pagehide',pagehide);window.addEventListener('pageshow',pageshow)
+  return()=>{epoch.current++;current.current?.abort();document.removeEventListener('visibilitychange',onVis);window.removeEventListener('offline',off);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow)}
+ },[clear,refresh])
+ return <><section className="kw-profile-status" aria-label="本站账户连接"><div role="status">{captions[status]}</div><button type="button" onClick={refresh} disabled={status==='loading'}>重新读取账户</button></section>
+ <WebProfileDesk snapshot={value?.snapshot} workspace={value?.status==='ready'?undefined:workspace}/></>
+}
