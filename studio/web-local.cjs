@@ -13,6 +13,7 @@ const endpoint=require('./endpoint.json')
 const port=Number(process.env.STUDIO_PORT||18762)
 const host='127.0.0.1:'+port
 const accountRoutes=createWebAccountRoutes({origin:'http://'+host})
+const assetRoutes=require('./web-asset-routes.cjs').createWebAssetRoutes({origin:'http://'+host})
 const projectRoutes=createWebProjectRoutes({origin:'http://'+host}) // unregistered preview stays closed; no local user impersonation.
 const mime={txt:'text/plain; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',html:'text/html',woff2:'font/woff2',svg:'image/svg+xml'}
 http.createServer(async(r,res)=>{
@@ -22,6 +23,7 @@ http.createServer(async(r,res)=>{
  const fail=code=>{res.writeHead(code);res.end()}
  if(r.headers.host!==host)return fail(403)
  try{
+   if(typeof r.url==='string'&&(r.url==='/studio/api/assets'||r.url.startsWith('/studio/api/assets/')))return await assetRoutes(r,res)
    if(typeof r.url==='string'&&(r.url==='/studio/api/projects'||r.url.startsWith('/studio/api/projects/')))return await projectRoutes(r,res)
    if(typeof r.url==='string'&&r.url.startsWith('/studio/api/session/'))return await accountRoutes(r,res)
    if(r.method==='POST'&&r.url==='/studio/send'){

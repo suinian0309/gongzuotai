@@ -1,6 +1,5 @@
 'use strict'
-const {randomUUID}=require('node:crypto')
-const {webSession:{canonicalOrigin,siteOf,bindingOf,sameSite,sameBinding,requestAllowed,bounded,send}}=require('./web-account-routes.cjs')
+const {webSession:{canonicalOrigin,requestAllowed,send}}=require('./web-account-routes.cjs')
 const {ProjectError}=require('./web-project-store.cjs')
 const PATH='/studio/api/projects',MAX=24*1024*1024
 function fail(n,s){throw new ProjectError(n,s)}
@@ -23,14 +22,7 @@ function archiveBody(req,signal){return new Promise((ok,no)=>{
 })}
 function createWebProjectRoutes({origin,sites=[],adapter,store,timeoutMs=10000}={}){
  const base=canonicalOrigin(origin,true);if(!base||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000)throw Error('Invalid project service origin/timeout')
- const sitesAllowed=sites.filter(s=>s.webProjects?.registered===true).map(siteOf)
- if(sitesAllowed.some((s,i)=>sitesAllowed.some((v,j)=>j<i&&sameSite(s,v))))throw Error('Duplicate workspace registration')
- if((adapter||store)&&(!sitesAllowed.length||!store||!adapter||!['authorizeProjects','resolveSession','isSessionCurrent'].every(k=>typeof adapter[k]==='function')))throw Error('Private project service requires explicit registered web site, grants, session and store')
- const contexts=new Map()
- const keyOf=b=>JSON.stringify(b)
- const issue=b=>{const now=Date.now(),key=keyOf(b);for(const [id,c] of contexts){if(c.until<=now)contexts.delete(id);else if(c.key===key)return id}
-  if(contexts.size>=1024)contexts.delete(contexts.keys().next().value)
-  const id=randomUUID();contexts.set(id,{key,until:Math.min(now+300000,b.expiresAt)});return id}
+ const access=require('./web-vault-access.cjs').createVaultAccess('projects',sites,adapter,store)
  return async function(req,res){
   const answer=(code,state,data={})=>send(res,code,{version:1,state,...data})
   if(!requestAllowed(req,base))return answer(403,'forbidden')
@@ -45,19 +37,8 @@ function createWebProjectRoutes({origin,sites=[],adapter,store,timeoutMs=10000}=
   const ctrl=new AbortController(),signal=ctrl.signal,close=()=>{if(!res.writableEnded)ctrl.abort()},timer=setTimeout(()=>ctrl.abort(),timeoutMs)
   res.once('close',close);req.once('aborted',close)
   try{
-   const wait=fn=>bounded(fn,signal),r=await wait(()=>adapter.resolveSession(req,{signal}))
-   if(r?.state==='unavailable')return answer(501,'unavailable')
-   if(r?.state==='expired'||r?.state==='signed-out')return answer(401,r.state)
-   if(r?.state!=='authenticated')return answer(403,'forbidden')
-   const b=bindingOf(r.binding);if(!sitesAllowed.some(s=>sameSite(s,b)))return answer(403,'forbidden')
-   Object.freeze(b.scopes);Object.freeze(b.allowedGroupIds);Object.freeze(b)
-   const live=async()=>{if(b.expiresAt<=Date.now())fail(401,'expired');if(await wait(()=>adapter.isSessionCurrent(b,{signal}))!==true)fail(401,'signed-out');if(b.expiresAt<=Date.now()||signal.aborted)fail(401,'expired')}
-   // Operator-owned storage and app grant are separate from OAuth model scopes.
-   const permission=async()=>{await live();const g=await wait(()=>adapter.authorizeProjects(b,{signal}))
-    if(!g||!sameBinding(b,bindingOf(g.binding))||g.read!==true||typeof g.write!=='boolean'||write&&!g.write)fail(403,'forbidden');await live();return g.write}
-   const canWrite=await permission()
-   const validContext=()=>{const c=contexts.get(req.headers['x-studio-context']);if(!c||c.key!==keyOf(b)||c.until<=Date.now())fail(409,'context-changed')}
-   if(q.kind==='list')return answer(200,'ok',{context:issue(b),canWrite,projects:store.list(b)})
+   const {b,canWrite,permission,issue,validContext}=await access(req,signal,write)
+   if(q.kind==='list')return answer(200,'ok',{context:issue(),canWrite,projects:store.list(b)})
    validContext()
    if(q.kind==='versions')return answer(200,'ok',{versions:store.versions(b,q.id)})
    if(q.kind==='read'){const archive=store.read(b,q.id,q.revision);res.setHeader('Cache-Control','private, no-store');res.setHeader('Vary','Cookie');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Type','application/json; charset=utf-8');res.end(archive);return}

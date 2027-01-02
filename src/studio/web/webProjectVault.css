@@ -2,4 +2,5 @@
 .kw-site .kw-vault-grid fieldset{min-width:0;display:flex;gap:.6rem;align-content:start;align-items:flex-start;flex-wrap:wrap;padding:1em;border:1px solid currentColor;border-radius:12px}
 .kw-site .kw-vault-grid label{width:100%;display:grid;gap:.4em}
 .kw-site .kw-vault-grid select,.kw-site .kw-vault-grid button{max-width:100%;min-height:44px}
+.kw-site .kw-vault-grid input{max-width:100%;min-width:0}
 .kw-site .kw-vault-grid p{overflow-wrap:anywhere}

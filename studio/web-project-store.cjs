@@ -51,4 +51,4 @@ function createProjectStore({filename,validateArchive,maxBytesPerOwner=64*1024*1
   close:()=>db.close()
  }
 }
-module.exports={ProjectError,createProjectStore,idOK}
+module.exports={ProjectError,createProjectStore,idOK,ownerKey}
