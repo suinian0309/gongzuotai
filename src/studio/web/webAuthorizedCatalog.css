@@ -1,0 +1,9 @@
+.kw-site .kw-auth-catalog{display:grid;gap:.65rem;min-width:0;break-inside:avoid;padding:1rem;border:1px solid var(--kw-line,#ccd1d7);border-radius:14px;margin:.6rem 0;background:var(--kw-card,transparent)}
+.kw-site .kw-auth-catalog>div{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.kw-site .kw-auth-catalog label,.kw-site .kw-auth-catalog output{display:grid;gap:.33rem;min-width:0;overflow-wrap:anywhere}
+.kw-site .kw-auth-catalog input,.kw-site .kw-auth-catalog select,.kw-site .kw-auth-catalog button{max-width:100%;min-height:44px;padding:.35rem .65rem;border-radius:8px;font:inherit;color:inherit;border:1px solid currentColor;background:transparent}
+.kw-site .kw-auth-catalog button{width:fit-content;cursor:pointer}
+.kw-site .kw-auth-catalog button:disabled{opacity:.55;cursor:not-allowed}
+.kw-site .kw-auth-catalog p{margin:0}
+.kw-site .kw-auth-catalog output strong{font-variant-numeric:tabular-nums}
+.kw-site .kw-auth-catalog :focus-visible{outline:2px solid currentColor;outline-offset:2px}

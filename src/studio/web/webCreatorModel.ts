@@ -4,7 +4,7 @@
 import {selectedLocalReferences,type WebReferenceAsset,type WebLocalReference} from './webPromptTools'
 export type {WebReferenceAsset,WebLocalReference} from './webPromptTools'
 export type WebModel={
- id:string;label:string;vendor:string;kind:'image'|'video'|'text';description?:string
+ id:string;label:string;vendor:string;kind:'image'|'video'|'text'|'unknown';description?:string
  ratios:string[];durations:number[];resolutions:string[];capability?:string[]
  billing?:{basis:'item'|'second';amount:number;unit:string}
  evidence:'demo'|'gateway';invokable:boolean
@@ -12,7 +12,7 @@ export type WebModel={
 export type WebOrderDraft={modelId:string;prompt:string;ratio?:string;seconds?:number;resolution?:string;localReferences?:WebLocalReference[]}
 export type WebCreatorRoute='tasks'|'assets'|'projects'|'drama'|'reference'|'status'
 export type WebCreatorDeskProps={
- mode:'create'|'models';catalog:readonly WebModel[]
+ mode:'create'|'models';catalog:readonly WebModel[];authorizedCatalog?:boolean
  onReview:(draft:WebOrderDraft)=>void
  onNavigate:(route:WebCreatorRoute)=>void
  onModeChange?:(mode:'create'|'models')=>void
@@ -21,7 +21,7 @@ export type WebCreatorDeskProps={
 }
 export type CreatorKind=WebModel['kind']
 export type ModelFilter={query:string;kind:'all'|CreatorKind;vendor:string;favoritesOnly:boolean;availableOnly:boolean;sort:'catalog'|'name'|'vendor'|'authorized'}
-export const kindNames={image:'图片',video:'视频',text:'文字'} as const
+export const kindNames={image:'图片',video:'视频',text:'文字',unknown:'待核实'} as const
 const idValid=(id:unknown):id is string=>typeof id==='string'&&id.trim()===id&&id.length>0&&id.length<=180&&!/[\u0000-\u001f\u007f]/.test(id)
 const value=(v:unknown,n:number)=>typeof v==='string'&&!/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v)?v.trim().slice(0,n):''
 const options=(v:unknown)=>Array.isArray(v)?[...new Set(v.flatMap(s=>{const p=value(s,80);return p?[p]:[]}))].slice(0,40):[]
@@ -32,7 +32,7 @@ export function projectWebCatalog(input:readonly WebModel[]):WebModel[]{
  for(const item of input)if(item&&idValid(item.id))counts.set(item.id,(counts.get(item.id)||0)+1)
  const list:WebModel[]=[]
  for(const m of input){
-  if(!m||!idValid(m.id)||counts.get(m.id)!==1||!['image','video','text'].includes(m.kind)||!['demo','gateway'].includes(m.evidence))continue
+  if(!m||!idValid(m.id)||counts.get(m.id)!==1||!['image','video','text','unknown'].includes(m.kind)||!['demo','gateway'].includes(m.evidence))continue
   const label=value(m.label,120),vendor=value(m.vendor,90);if(!label||!vendor)continue
   const billing=m.billing&&['item','second'].includes(m.billing.basis)&&typeof m.billing.amount==='number'&&Number.isFinite(m.billing.amount)&&m.billing.amount>=0&&value(m.billing.unit,24)
     ?{basis:m.billing.basis,amount:m.billing.amount,unit:value(m.billing.unit,24)}:undefined
