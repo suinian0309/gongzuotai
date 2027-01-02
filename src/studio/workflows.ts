@@ -1,7 +1,8 @@
+import {normalizeProjectHistory,projectCheckpointBytes,workspaceHistoryBytes,type ProjectCheckpoint} from './projectHistory'
 export type ProjectKind = 1|2|3
 export type ProjectStatus = 'todo'|'done'
 export type ProjectStage = {id:string;title:string;kind:ProjectKind;prompt:string;status:ProjectStatus;workIds:string[]}
-export type StudioProject = {id:string;title:string;type:string;createdAt:number;updatedAt:number;stages:ProjectStage[];document?:Record<string,unknown>}
+export type StudioProject = {id:string;title:string;type:string;createdAt:number;updatedAt:number;stages:ProjectStage[];document?:Record<string,unknown>;checkpoints?:ProjectCheckpoint[]}
 type StagePreset = Omit<ProjectStage,'status'|'workIds'>
 export type WorkflowTemplate = {type:string;title:string;description:string;stages:readonly StagePreset[]}
 const s=(id:string,title:string,kind:ProjectKind,prompt:string):StagePreset=>({id,title,kind,prompt})
@@ -100,7 +101,7 @@ export function createStudioProject(type:string,title:string):StudioProject {
 }
 export function normalizeProjects(value:unknown):StudioProject[] {
   if(!Array.isArray(value))return []
-  const result:StudioProject[]=[],ids=new Set<string>()
+  const result:StudioProject[]=[],ids=new Set<string>();let totalHistory=0
   for(const raw of value){
     if(!raw||typeof raw!=='object')continue
     const p=raw as Partial<StudioProject>
@@ -114,7 +115,10 @@ export function normalizeProjects(value:unknown):StudioProject[] {
     })
     ids.add(p.id)
     const document=normalizeProjectDocument(p.document)
-    result.push({id:p.id,title,type:template.type,createdAt:p.createdAt,updatedAt:Math.max(p.updatedAt,p.createdAt),stages,...(document?{document}:{})})
+    let checkpoints=normalizeProjectHistory(p.checkpoints,stages)
+    const historyBytes=projectCheckpointBytes(checkpoints)
+    if(checkpoints.length){if(totalHistory+historyBytes>workspaceHistoryBytes)checkpoints=[];else totalHistory+=historyBytes}
+    result.push({id:p.id,title,type:template.type,createdAt:p.createdAt,updatedAt:Math.max(p.updatedAt,p.createdAt),stages,...(document?{document}:{}),...(checkpoints.length?{checkpoints}:{})})
     if(result.length===maxProjects)break
   }
   return result
