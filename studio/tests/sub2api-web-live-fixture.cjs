@@ -4,6 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),https=require('node:https')
 const {fixturePair,fixtureLookup}=require('../web-identity-fixture-net.cjs')
 const {createSub2ApiWebProvider}=require('../sub2api-web-provider.cjs'),{openSyntheticWebIdentity}=require('../web-identity-synthetic-store.cjs')
+const {randomBytes}=require('node:crypto'),{openSyntheticEncryptedGrantVault}=require('../web-grant-vault-synthetic.cjs')
 const {createWebIdentityRoutes,IDENTITY_PATH:PAGE,IDENTITY_START:START,IDENTITY_CALLBACK:CB,IDENTITY_LOGOUT:END}=require('../web-identity-routes.cjs')
 const {createWebAccountRoutes}=require('../web-account-routes.cjs')
 const scopes=['balance:read','profile','usage:read'],prof='/studio/api/session/profile'
@@ -32,9 +33,9 @@ async function main(){
  check(Array.isArray(v.users)&&v.users.length===2&&v.users.every(u=>typeof u.jwt==='string'&&/^[A-Za-z0-9_.-]{20,8192}$/.test(u.jwt)&&typeof u.expectedBalance==='string'&&typeof u.expectedSubject==='string'&&/^u_[1-9]\d*$/.test(u.expectedSubject))&&v.users[0].expectedSubject!==v.users[1].expectedSubject,'Invalid synthetic users')
  const ca=readOwnerFile(path.resolve(dir,v.caPath),dir),cert=readOwnerFile(path.resolve(dir,v.certPath),dir),key=readOwnerFile(path.resolve(dir,v.keyPath),dir,true)
  const registration={origin:v.origin,issuer:v.issuer,callback:v.origin+CB,authorizationEndpoint:v.issuer+'/app-oauth/authorize',environment:'b-test',region:v.region,tenantId:v.tenantId,clientId:v.clientId,clientType:'web',sub2apiClientType:'web_confidential',registrationVerified:true,synthetic:true,scopes}
- const provider=createSub2ApiWebProvider({registration,clientSecret:v.clientSecret,ca}),storeDir=fs.mkdtempSync(path.join(dir,'studio-sessions-'))
- let store,wrapped,route,bff,server
- function mount(){if(store)store.close();store=openSyntheticWebIdentity({mode:'synthetic-loopback',registration,directory:storeDir,readProfile:provider.readProfile,grantAvailable:provider.isGrantCurrent});wrapped=store.wrapProvider(provider);route=createWebIdentityRoutes({registration,authority:store.authority,provider:wrapped});bff=createWebAccountRoutes({origin:v.origin,sites:[registration],adapter:store.adapter})}
+ const encrypted=process.env.STUDIO_TEST_ENCRYPTED_VAULT==='1',keyForFixture=encrypted?randomBytes(32):undefined,vaultDir=encrypted?fs.mkdtempSync(path.join(dir,'studio-token-vault-')):undefined,storeDir=fs.mkdtempSync(path.join(dir,'studio-sessions-'))
+ let provider,vault,store,wrapped,route,bff,server
+ function mount(reopen=false){if(store)store.close();if(!provider||reopen&&encrypted){vault?.close();if(encrypted)vault=openSyntheticEncryptedGrantVault({mode:'synthetic-encrypted-loopback',registration,directory:vaultDir,keyId:'fixture-runner-v1',key:keyForFixture});provider=createSub2ApiWebProvider({registration,clientSecret:v.clientSecret,ca,...(vault?{credentialVault:vault}:{})})}store=openSyntheticWebIdentity({mode:'synthetic-loopback',registration,directory:storeDir,readProfile:provider.readProfile,grantAvailable:provider.isGrantCurrent,bindGrant:provider.bindGrant,retireGrant:provider.retireGrant});wrapped=store.wrapProvider(provider);route=createWebIdentityRoutes({registration,authority:store.authority,provider:wrapped});bff=createWebAccountRoutes({origin:v.origin,sites:[registration],adapter:store.adapter})}
  const studio=(suffix,method='GET',c)=>request(v.origin+suffix,{ca,method,headers:{...(c?{Cookie:c}:{}),...(method==='POST'?{Origin:v.origin}:{})}})
  const go=async(suffix,jwt,payload)=>data(await request(v.issuer+suffix,{ca,method:'POST',headers:{Authorization:'Bearer '+jwt,'Content-Type':'application/json'},body:JSON.stringify(payload)}))
  async function login(user){const initial=await studio(PAGE),first=cookie(initial);check(initial.status===200,'Studio entry failed');const started=await studio(START,'POST',first);check(started.status===303,'Studio start failed')
@@ -56,7 +57,7 @@ async function main(){
   mount();server=https.createServer({cert,key},(req,res)=>{void(async()=>{if(await route(req,res))return;if(req.url===prof)return bff(req,res);res.writeHead(404).end()})().catch(()=>{if(!res.headersSent)res.writeHead(500);res.end()})})
   await new Promise((ok,err)=>server.once('error',err).listen(55489,'127.0.0.1',ok))
   check((await studio(prof)).status===401,'Unregistered session not denied')
-  const a=await login(v.users[0]),b=await login(v.users[1]);await profile(a,v.users[0]);await profile(b,v.users[1]);mount();await profile(a,v.users[0]);await profile(b,v.users[1])
+  const a=await login(v.users[0]),b=await login(v.users[1]);await profile(a,v.users[0]);await profile(b,v.users[1]);mount(encrypted);await profile(a,v.users[0]);await profile(b,v.users[1])
   check((await studio(END,'POST',a)).status===303,'First logout failed');check((await studio(prof,'GET',a)).status===401,'First logout retained session');await profile(b,v.users[1])
   const r=await wrapped.drain();check(r.completed===1&&r.failed===0,'First Go revoke failed');check((await studio(END,'POST',b)).status===303,'Second logout failed');check((await studio(prof,'GET',b)).status===401,'Second logout retained session')
   const final=await wrapped.drain();check(final.completed===1&&final.failed===0&&provider.stats().active===0&&provider.stats().cleanup===0,'Second Go revoke failed')
@@ -64,7 +65,7 @@ async function main(){
   // B fixture observes this marker, then independently checks PostgreSQL balances,
   // actual sessions revoked, no API keys/usage. Never include JWT or token values.
   fs.writeFileSync(path.join(dir,'done'),'studio real fixture pass\n',{flag:'wx',mode:0o600})
-  console.log('PASS actual local Go PG/Gin + Studio HTTPS BFF: two consented synthetic subjects, stable own decimal wallet snapshots, restart, isolated logout, both issuer revocations; no model or payment requests.')
- }finally{if(server)await new Promise(ok=>{server.close(ok);server.closeAllConnections()});store?.close();fs.rmSync(storeDir,{recursive:true,force:true})}
+  console.log('PASS actual local Go PG/Gin + Studio HTTPS BFF: two consented synthetic subjects, stable own decimal wallet snapshots, restart, isolated logout, both issuer revocations; no model or payment requests; encrypted provider reopen='+encrypted)
+ }finally{if(server)await new Promise(ok=>{server.close(ok);server.closeAllConnections()});store?.close();vault?.close();keyForFixture?.fill(0);if(vaultDir)fs.rmSync(vaultDir,{recursive:true,force:true});fs.rmSync(storeDir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error('FAIL joint synthetic fixture: '+(e.message&&/^[A-Za-z0-9 ,./_-]{1,140}$/.test(e.message)?e.message:'contract check failed'));process.exitCode=1})

@@ -22,3 +22,5 @@ STUDIO_TEST_CHROMIUM=/path/to/chromium node --test studio/tests/web-identity-bro
 ## 生产放行仍未验证
 
 正式宿主必须改用经评审的生产数据库、守护进程与事务级并发/容量控制、加密保管凭据及日志最小化，具备独立的 verified registration、实际 issuer token exchange、真实撤权事件验签与策略、共享实例权威、负载/恢复/时间漂移测试、活动 grant 与撤权重试的监测清算、上游孤儿 grant 对账。真实的进程崩溃在签发方完成交换和本地记录返回值之间仍需上游幂等或对账机制，本机不能保证那个远端间隙。SQLite 明文 verifier 与 opaque mock grantRef 不可替代真实密钥保险库；Windows ACL/容灾、高可用、跨进程高并发、真实 TLS 反代和真实 B 注册均没有验收。严禁把本合成文件当正式账户系统或部署到生产。
+
+**续接：** 合成 provider 可采用独立服务器侧 AES-GCM 凭据 vault，按唯一 sessionRef/generation/deadline绑定并即时标记撤权，非合成登记要求实际受审保险库；见 [WEB_CREDENTIAL_VAULT.md](WEB_CREDENTIAL_VAULT.md)。本页原来的 mock authority 不持久化上游真实凭据，默认预览仍未配置。

@@ -4,10 +4,10 @@
 
 ## 服务器接入边界
 
-`createSub2ApiWebProvider({registration,clientSecret,timeoutMs})` 在服务端显式构造；未给完整登记/秘密即拒绝构造。保持 `web-local.cjs` 默认未登记、501，不自动读取文件、进程环境变量、浏览器表单、Cookie 或任何 client_secret 请求头。本模块不进入前端打包。宿主只有在已核实的 B Web 登记明确批准后才配置：
+`createSub2ApiWebProvider({registration,clientSecret,timeoutMs,credentialVault,vaultVerified})` 在服务端显式构造；未给完整登记/秘密即拒绝构造。非合成登记还须独立审查的加密服务器保险库与明确 verified 配置，否则拒绝构造；本仓库不提供生产 KMS 实现。合成凭据接口见 [WEB_CREDENTIAL_VAULT.md](WEB_CREDENTIAL_VAULT.md)。保持 `web-local.cjs` 默认未登记、501，不自动读取文件、进程环境变量、浏览器表单、Cookie 或任何 client_secret 请求头。本模块不进入前端打包。宿主只有在已核实的 B Web 登记明确批准后才配置：
 
 - registration 包含 `clientType:'web'`（Studio 主机合同）、`sub2apiClientType:'web_confidential'`（签发站登记类型）、`registrationVerified:true`、固定 HTTPS `origin`/`issuer`、`clientId`/`tenantId`/`region`/`environment`、`callback = origin + '/studio/identity/callback'`、`authorizationEndpoint = issuer + '/app-oauth/authorize'`，以及三项 scope。client secret 由独立服务器凭据保险库提供，绝不赋给浏览器或写入仓库。现有测试随机生成 mock secret，不依靠任何已配置帐号。
-- 仅挂 `createWebIdentityRoutes({registration,authority,provider})` 的已登记宿主，并让原 BFF 使用同一个可信会话权威。在服务器内部，authority 使用 provider 的 opaque `grantRef` 关联第一方已登录 binding；`readProfile(binding,{grantRef,signal})` 的 grantRef **只从已核实的当前会话记录解析**，不得取自浏览器。`isGrantCurrent(grantRef,binding)` 是同步、精确 local 句柄检查，非实际 issuer 健康或远程实时撤销证明。`openSyntheticWebIdentity` 新增可选 `grantAvailable` 回调与内部 grantRef 接口用于本机实验；未提供时继续原隔离 fixture 语义。实际 host 在账户投影前后仍执行现有 `isSessionCurrent` 检查。不将只读登录当成项目、素材、回执等独立权限。
+- 仅挂 `createWebIdentityRoutes({registration,authority,provider})` 的已登记宿主，并让原 BFF 使用同一个可信会话权威。在服务器内部，authority 使用 provider 的 opaque `grantRef` 关联第一方已登录 binding；`readProfile(binding,{grantRef,signal})` 的 grantRef **只从已核实的当前会话记录解析**，不得取自浏览器。`isGrantCurrent(grantRef,binding)` 是同步、精确 local 句柄检查，非实际 issuer 健康或远程实时撤销证明。`openSyntheticWebIdentity` 的内部 grantRef 和 `grantAvailable`、`bindGrant`、`retireGrant` 回调用于本机实验：回调原子接入只允许唯一 sessionRef/generation/有效期，退出立即禁用精确 grant 后排入撤权队列。未提供 provider 回调时继续原隔离 mock fixture 语义。实际 host 在账户投影前后仍执行现有 `isSessionCurrent` 检查。不将只读登录当成项目、素材、回执等独立权限。
 
 ## 真实协议字段与约束
 
@@ -25,7 +25,7 @@ Token 是原始 OAuth JSON `access_token`（`aat.` + 32 随机字节 base64url�
 
 ## 会话与重启责任
 
-本候选 provider 将 token 保持在服务端进程私有、有界内存 Map，不持久化明文凭据；给宿主的纯随机 `grantRef` 是非认证句柄。`discard` 先从本机禁用解析，再按协议撤销；失败仅保留到显式重试 `drainCleanup()`，不恢复使用。配合 synthetic store 的 SQLite 队列，已知句柄的本机退出、轮换、撤权、过期不恢复，网络失败可重试；provider 同进程时仅重开 SQLite 可继续查，完整 provider 进程重启丢失 token 则拒绝该旧会话，不宣称可刷新/恢复上游机密。未知句柄保留为未能确认远程撤销；完整崩溃前签发方可能已接受兑换但响应遗失，也需要正式上游对账、重启恢复和保护策略，不能自动重发授权码。本候选故意不增加真正 token vault 或后台网络轮询；生产要有受审查保险库、幂等撤权调度、监测、容量与密钥轮换、服务端审计和恢复演习。
+本候选的普通本机 fixture 默认使用有界进程内 Map；新增显式、仅合成的 AES-GCM 凭据保险库可在测试 key 仍可用时恢复精确已绑定会话，只有 opaque `grantRef` 进入第一方服务端记录；不持久化明文令牌或给浏览器发送令牌。生产登记强制使用独立评审的注入保险库。本机加密 CAS 生命周期、重启、撤权失败和错 key 边界详见 [WEB_CREDENTIAL_VAULT.md](WEB_CREDENTIAL_VAULT.md)。退出/轮换/过期立即禁用本机精确 grant 并排入持久 cleanup 队列；`discard` 重复撤销幂等，已知失败重试不恢复使用。未知句柄、签发方已接受兑换但响应遗失、外部备份回滚仍需要正式上游对账/恢复策略，不能自动重发授权码。这里未实施生产 KMS、后台网络轮询、真正凭据备份和密钥轮换。
 
 ## 实证
 
