@@ -1,18 +1,21 @@
 import {useEffect,useRef,useState} from 'react'
+import {TaskReceiptPanel,type VideoTaskReceipt} from './TaskReceiptPanel'
 
-export type CatalogLevel='profile'|'catalog'|'specs'|'quote'
+export type CatalogLevel='profile'|'catalog'|'specs'|'quote'|'tasks'
 export type CatalogDraft={source:'oauth-catalog';groupId:number;model:string;seconds?:number;resolution?:string}
 type Group={id:number;name:string;default:boolean;protocol:string;billingMode:string}
 type Spec={minSeconds:number;maxSeconds:number;stepSeconds:number;resolution:string;explicitResolution:boolean}
 type Quote={amount:string;currency:'USD';quotedAt:string}
-type Actions={groups:{input:{kind:'groups'};output:{groups:Group[];canRead:boolean;canQuote:boolean}};
+type Actions={groups:{input:{kind:'groups'};output:{groups:Group[];canRead:boolean;canQuote:boolean;canTasks?:boolean}};
  models:{input:{kind:'models';groupId:number};output:{models:string[]}};
  spec:{input:{kind:'spec';groupId:number;model:string};output:Spec};
- quote:{input:{kind:'quote';groupId:number;model:string;seconds:number;resolution:string};output:Quote}}
+ quote:{input:{kind:'quote';groupId:number;model:string;seconds:number;resolution:string};output:Quote};
+ task:{input:{kind:'task';groupId:number;operationId:string};output:VideoTaskReceipt}}
 export type CatalogBridge=<K extends keyof Actions>(q:Actions[K]['input']&{kind:K})=>Promise<Actions[K]['output']>
-export function CatalogPanel({query,onPick,disabled}:{query:CatalogBridge;onPick?:(draft:CatalogDraft)=>void;disabled?:boolean}){
+export function CatalogPanel({query,onPick,disabled,level,onSessionInvalid}:{query:CatalogBridge;onPick?:(draft:CatalogDraft)=>void;disabled?:boolean;level?:CatalogLevel;onSessionInvalid?:()=>void}){
  const [groups,setGroups]=useState<Group[]>([]),[group,setGroup]=useState(0),[models,setModels]=useState<string[]>([]),[model,setModel]=useState('')
- const [rights,setRights]=useState({read:false,quote:false}),[spec,setSpec]=useState<Spec>(),[seconds,setSeconds]=useState(''),[quote,setQuote]=useState<Quote>()
+ const [directoryLoaded,setDirectoryLoaded]=useState(false)
+ const [rights,setRights]=useState({read:false,quote:false,tasks:false}),[spec,setSpec]=useState<Spec>(),[seconds,setSeconds]=useState(''),[quote,setQuote]=useState<Quote>()
  const [busy,setBusy]=useState(false),[note,setNote]=useState(''),serial=useRef(0)
  useEffect(()=>()=>{serial.current++},[])
  function clearDetails(){setSpec(undefined);setSeconds('');setQuote(undefined)}
@@ -28,8 +31,8 @@ export function CatalogPanel({query,onPick,disabled}:{query:CatalogBridge;onPick
  }
  const fieldStyle={maxWidth:'100%',minHeight:44}
  const locked=!!disabled||busy,n=Number(seconds),valid=!!spec&&seconds!==''&&Number.isSafeInteger(n)&&n>=spec.minSeconds&&n<=spec.maxSeconds&&(n-spec.minSeconds)%spec.stepSeconds===0
- function loadGroups(){setGroups([]);setModels([]);setGroup(0);setModel('');clearDetails();setRights({read:false,quote:false})
-   void run(()=>query({kind:'groups'}),v=>{setGroups(v.groups);setRights({read:v.canRead,quote:v.canQuote});setNote(v.groups.length?'请选择一个分组。':'当前账号没有可浏览的分组。')})}
+ function loadGroups(){setDirectoryLoaded(false);setGroups([]);setModels([]);setGroup(0);setModel('');clearDetails();setRights({read:false,quote:false,tasks:false})
+   void run(()=>query({kind:'groups'}),v=>{setDirectoryLoaded(true);setGroups(v.groups);setRights({read:v.canRead,quote:v.canQuote,tasks:v.canTasks===true});setNote(v.groups.length?'请选择一个分组。':'当前账号没有可浏览的分组。')})}
  function changeGroup(g:number){setGroup(g);setModels([]);setModel('');clearDetails();setNote('')
    if(g)void run(()=>query({kind:'models',groupId:g}),v=>{setModels(v.models);setNote(v.models.length?'请选择模型。':'该组没有返回模型。')})}
  return <section aria-label="测试站模型目录"><h4>已授权模型目录</h4><p>这里读取账号能看到的模型，不代表上游在线。规格与当前售价需额外授权，均不会创建订单。</p>
@@ -41,5 +44,6 @@ export function CatalogPanel({query,onPick,disabled}:{query:CatalogBridge;onPick
  <button style={fieldStyle} type="button" disabled={locked||!valid||!rights.quote} onClick={()=>{setQuote(undefined);void run(()=>query({kind:'quote',groupId:group,model,seconds:n,resolution:spec.resolution}),setQuote)}}>查当前每条售价</button>{!rights.quote&&<small> 未授权报价。</small>}</div>}
  {quote&&<p>站点售价快照：{quote.amount} {quote.currency} / 条，{new Date(quote.quotedAt).toLocaleString()}。不是锁价或订单。</p>}
  {model&&onPick&&<button style={fieldStyle} type="button" disabled={locked||!!spec&&!valid} onClick={()=>{onPick({source:'oauth-catalog',groupId:group,model,...(spec?{seconds:n,resolution:spec.resolution}:{})});setNote('模型选择已回填为草稿，未提交生成。')}}>使用此选择填写创作草稿</button>}
+ {level==='tasks'&&<TaskReceiptPanel key={group} groupId={group} ready={rights.tasks} directoryLoaded={directoryLoaded} disabled={locked} query={q=>query(q)} onSessionInvalid={onSessionInvalid}/>}
  <p><small>此入口不使用 API Key，不创建媒体任务，不扣费。</small></p>{(note||busy)&&<p role="status">{busy?'正在读取测试站…':note}</p>}</section>
 }

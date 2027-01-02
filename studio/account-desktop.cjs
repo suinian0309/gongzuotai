@@ -9,18 +9,21 @@ const REDIRECT='http://127.0.0.1:48151/oauth/callback'
 const CALLBACK_PATH='/oauth/callback'
 const CALLBACK_HOST='127.0.0.1:48151'
 const SCOPES=['profile','balance:read','usage:read']
-const LEVELS={profile:SCOPES,catalog:[...SCOPES,'models:read'],specs:[...SCOPES,'models:read','media:read'],quote:[...SCOPES,'models:read','media:read','media:quote']}
+const LEVELS={profile:SCOPES,catalog:[...SCOPES,'models:read'],specs:[...SCOPES,'models:read','media:read'],quote:[...SCOPES,'models:read','media:read','media:quote'],tasks:[...SCOPES,'models:read','media:read','media:tasks:read']}
 const BASE='/api/v1/app-oauth/',MODELS='/v1/models'
+const operationID=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x)
+const taskID=x=>typeof x==='string'&&/^video_proxy_[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/.test(x)
+const taskStates=['reserved','sending','review','submitted','capture','refund','settled','refunded']
 const groupId=x=>Number.isSafeInteger(x)&&x>0
 const modelId=x=>typeof x==='string'&&x.length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x)&&x.trim()===x
 const check=(ok,msg='站点目录数据不符合约定')=>{if(!ok)throw Error(msg)}
 const unwrap=o=>{check(o?.code===0&&o.data&&typeof o.data==='object');return o.data}
 function catalogView(){
- return {generation:0,groups:new Set(),models:new Map(),specs:new Map(),canRead:false,canQuote:false}
+ return {generation:0,groups:new Set(),models:new Map(),specs:new Map(),canRead:false,canQuote:false,canTasks:false,taskInFlight:false,lastTaskAt:0}
 }
 async function catalogQuery(q,current,request,live){
  check(q&&typeof q==='object'&&!Array.isArray(q),'无效的目录请求')
- const keys={groups:['kind'],models:['kind','groupId'],spec:['kind','groupId','model'],quote:['kind','groupId','model','seconds','resolution']}
+ const keys={groups:['kind'],models:['kind','groupId'],spec:['kind','groupId','model'],quote:['kind','groupId','model','seconds','resolution'],task:['kind','groupId','operationId']}
  check(Object.hasOwn(keys,q.kind)&&Object.keys(q).length===keys[q.kind].length&&keys[q.kind].every(k=>Object.hasOwn(q,k)),'不支持的目录操作')
  check(current&&live()&&current.level!=='profile','请先明确授权模型目录')
  const c=current.catalog,gen=++c.generation
@@ -30,18 +33,36 @@ async function catalogQuery(q,current,request,live){
    return o
  }
  if(q.kind==='groups'){
-   c.groups.clear();c.models.clear();c.specs.clear();c.canRead=false;c.canQuote=false
+   c.groups.clear();c.models.clear();c.specs.clear();c.canRead=false;c.canQuote=false;c.canTasks=false
    const d=unwrap(await read(BASE+'groups'))
    check(d.model_catalog_path===MODELS&&d.group_header==='X-KejiCode-Group'&&Array.isArray(d.groups)&&d.groups.length<=1000)
    const ids=new Set(),groups=d.groups.map(g=>{
      check(groupId(g?.id)&&!ids.has(g.id)&&typeof g.name==='string');ids.add(g.id)
      return {id:g.id,name:boundedText(g.name)||String(g.id),default:g.default===true,protocol:boundedText(g.protocol,80),billingMode:boundedText(g.billing_mode,60)}
    })
-   c.groups=ids;c.canRead=['specs','quote'].includes(current.level)&&d.media_read===true&&d.media_spec_path===BASE+'media-specs'
+   c.groups=ids;c.canRead=['specs','quote','tasks'].includes(current.level)&&d.media_read===true&&d.media_spec_path===BASE+'media-specs'
    c.canQuote=c.canRead&&current.level==='quote'&&d.media_quote===true&&d.media_quote_path===BASE+'media-quote'
-   return {groups,canRead:c.canRead,canQuote:c.canQuote}
+   c.canTasks=c.canRead&&current.level==='tasks'&&d.media_tasks===true&&d.media_task_path===BASE+'media-task'
+   return {groups,canRead:c.canRead,canQuote:c.canQuote,canTasks:c.canTasks}
  }
  check(groupId(q.groupId)&&c.groups.has(q.groupId),'请先选择已授权分组')
+ if(q.kind==='task'){
+   check(current.level==='tasks'&&c.canTasks,'当前绑定未开放任务回执，请在原站点核对')
+   check(operationID(q.operationId),'仅接受以前创建时的规范小写 UUIDv4 操作号')
+   check(!c.taskInFlight&&Date.now()-c.lastTaskAt>=1000,'每秒最多手动查询一次回执，请稍后')
+   c.taskInFlight=true;c.lastTaskAt=Date.now()
+   try{
+     const d=unwrap(await read(BASE+'media-task',q.groupId,{operation_id:q.operationId}))
+     check(d.operation_id===q.operationId&&taskID(d.task_id)&&d.model==='doubao-seedance-2.0-fast'&&d.seconds===15&&d.resolution==='720p'&&
+       typeof d.precharged_amount==='string'&&/^(?:0|[1-9]\d{0,11})\.\d{8}$/.test(d.precharged_amount)&&
+       taskStates.includes(d.state)&&typeof d.status==='string'&&/^[a-z][a-z0-9_-]{0,39}$/.test(d.status)&&safeDate(d.created_at)&&d.automatic_retry===false,
+       '站点任务回执数据不符合约定')
+     // Only original local accounting/state fields. Never send prompt, content,
+     // provider identifiers, purchase cost, output URLs or unknown fields.
+     return {operationId:d.operation_id,taskId:d.task_id,model:d.model,seconds:d.seconds,resolution:d.resolution,
+       prechargedAmount:d.precharged_amount,state:d.state,status:d.status,createdAt:d.created_at,automaticRetry:false}
+   }finally{c.taskInFlight=false}
+ }
  if(q.kind==='models'){
    c.models.delete(q.groupId);c.specs.clear()
    const d=await read(MODELS,q.groupId)
@@ -162,7 +183,7 @@ function registerAccountIpc({ipcMain,win,origin,shell}){
     if(disposed||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==origin)throw Error('无效请求来源')
   }
   async function request(path,{method='GET',form,token,signal,group,params}={}){
-    if(!['/api/v1/app-oauth/token','/api/v1/app-oauth/revoke','/api/v1/app-oauth/me','/api/v1/app-oauth/usage',BASE+'groups',MODELS,BASE+'media-specs',BASE+'media-quote'].includes(path))throw Error('Unexpected OAuth path')
+    if(!['/api/v1/app-oauth/token','/api/v1/app-oauth/revoke','/api/v1/app-oauth/me','/api/v1/app-oauth/usage',BASE+'groups',MODELS,BASE+'media-specs',BASE+'media-quote',BASE+'media-task'].includes(path))throw Error('Unexpected OAuth path')
     const headers={Accept:'application/json'}
     if(group!==undefined){check(groupId(group));headers['X-KejiCode-Group']=String(group)}
     if(form)headers['Content-Type']='application/x-www-form-urlencoded'
