@@ -18,6 +18,7 @@ import {WebCanvasPrivateReferences} from './WebCanvasPrivateReferences'
 import {privatePlaceholderTitle,privatePlaceholderText,type PrivateCanvasView} from './webCanvasPrivateReference'
 import {WebCanvasTaskReviewPanel} from './WebCanvasTaskReviewPanel'
 import {appendTaskReviewGraph,type CanvasTaskHandoff} from './webCanvasTaskHandoff'
+import {canvasDraftFromCreator} from './webCanvasDraftBridge'
 import {applyCanvasTemplate,canvasFromTemplate,type CanvasTemplate} from './WebCanvasTemplates'
 import type {LocalAction} from './WebCanvasRun'
 import './WebCanvasDesk.css'
@@ -55,6 +56,7 @@ function EdgeGuide({g}:{g:AlignmentGuide}){
  return <div className="ks-canvas-guide" style={style}/>
 }
 export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTaskHandoff,outputProjects,onSaveRunWork,onOpenRunProject}:Props){
+ const creatorDraft=draftPrompt===undefined?undefined:canvasDraftFromCreator(draftPrompt)
  const [title,setTitle]=useState('未命名画布'),[nodes,setNodes]=useState<DraftNode[]>([]),[edges,setEdges]=useState<Edge[]>([])
  const [privateViews,setPrivateViews]=useState<Record<string,PrivateCanvasView>>({})
  const [viewport,setViewport]=useState<CanvasViewport>({x:0,y:0,zoom:1}),[mount,setMount]=useState(0),[dirty,setDirty]=useState(false)
@@ -122,7 +124,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
   if(!draftPrompt?.trim()||draftPrompt.length>16000)return
   try{
    const y=Math.max(0,...current.nodes.map(n=>n.position.y+n.height))+70
-   const a:CanvasDraftNode={id:canvasId(),kind:'text',title:'创作台原稿',text:draftPrompt,position:{x:30,y},width:280,height:250}
+   const a:CanvasDraftNode={id:canvasId(),kind:'text',title:'创作台原稿',text:creatorDraft!.text,position:{x:30,y},width:280,height:250}
    const b:CanvasDraftNode={...a,id:canvasId(),title:'整理要点',action:'outline',text:'',position:{x:380,y}}
    const document:CanvasDraft={...current,nodes:[...current.nodes,a,b],edges:[...current.edges,{id:canvasId(),source:a.id,target:b.id}]}
    serializeCanvas(document);record();pendingFit.current=true;restore(document,true);report('已在现有画布追加两个可编辑步骤，尚未运行。')
@@ -212,12 +214,13 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
  const selected=nodes.some(n=>!!n.selected)||edges.some(e=>!!e.selected)
  return <section className="ks-web-canvas" aria-label="Web 无限画布" onKeyDown={e=>{const el=e.target as HTMLElement;if(el.matches("input,textarea,select,[contenteditable=true]"))return;if((e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){e.preventDefault();navigateHistory(e.key.toLowerCase()==="y"||e.shiftKey?"redo":"undo")}}}>
   <header className="ks-web-canvas-top"><div><small>本机工作流草稿 · 开源画布引擎</small><h2>无限画布</h2><p>组织文稿和本机图像、拖动与缩放节点、连接创作步骤。连接仅表达计划，不会调用模型或扣费。</p></div><label>画布名称<input aria-label="画布名称" maxLength={120} value={title} onChange={e=>{record(undefined,'canvas-title');setTitle(e.target.value);setDirty(true)}} disabled={disabled}/></label></header>
+  {creatorDraft?.text.trim()&&<p className="ks-canvas-history-note" aria-label="创作草稿交接说明">本次仅交接文字文稿，不携带创作台素材、媒体角色或首尾帧绑定。{creatorDraft.unboundMarkers>0?'已将 '+creatorDraft.unboundMarkers+' 个本机素材标记转为待重绑占位；这是独立文字副本，不改写原文内容或原件。':''}</p>}
   {taskHandoff&&onDismissTaskHandoff&&<WebCanvasTaskReviewPanel key={taskHandoff.handoffId} handoff={taskHandoff} disabled={disabled} onDismiss={onDismissTaskHandoff} onAppend={appendTaskReview}/>}
   <div className="ks-canvas-actions">
    <button type="button" disabled={disabled||!history.past.length} onClick={()=>navigateHistory('undo')}>撤销 ({history.past.length})</button><button type="button" disabled={disabled||!history.future.length} onClick={()=>navigateHistory('redo')}>重做 ({history.future.length})</button>
    <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>{try{create('text');report('已添加文字节点')}catch(e){report(String(e),true)}}}>＋ 文字节点</button>
    <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>imageInput.current?.click()}>＋ 本机图像</button><input ref={imageInput} type="file" aria-label="选择本机画布图片" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';void addImage(f)}}/>
-   <button type="button" disabled={disabled||!draftPrompt?.trim()} onClick={()=>{try{if(!draftPrompt||draftPrompt.length>32768)throw Error('创作台草稿超出32K字符，请先精简');create('text',undefined,'创作台草稿',300,240,draftPrompt);report('已将创作台未提交草稿加入画布，未发起请求。')}catch(e){report(String(e),true)}}}>导入创作台草稿</button>
+   <button type="button" disabled={disabled||!draftPrompt?.trim()} onClick={()=>{try{if(!draftPrompt||draftPrompt.length>32768)throw Error('创作台草稿超出32K字符，请先精简');create('text',undefined,'创作台草稿',300,240,creatorDraft!.text);report('已将创作台未提交草稿加入画布，未发起请求。')}catch(e){report(String(e),true)}}}>导入创作台草稿</button>
    {draftPrompt?.trim()&&<button type="button" onClick={appendDraftRun} disabled={disabled||draftPrompt.length>16000}>用创作台草稿追加工作流</button>}
    <button type="button" disabled={disabled||!selected} onClick={removeSelection}>移除选中</button>
    <button type="button" disabled={disabled} onClick={()=>{if(!dirty||window.confirm('清空未保存草稿？已保存版本保留。')){if(nodes.length||dirty)record();restore(blankCanvas());report('新画布已打开')}}}>新画布</button>

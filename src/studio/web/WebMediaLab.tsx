@@ -3,13 +3,14 @@ import type {Work,Workspace} from '../workspace'
 import type {WorkTarget} from './webWorkAssets'
 import {activeLabState,cancelLabTask,copyLabResult,createLabTask,labOperation,loadLabScope,readLabTask,validLabPrompt,labKindLabel,labSpecLabel,LabIssue,type LabScope,type LabIdentity,type LabScenario,type LabTask,type LabKind} from './webMediaLab'
 import {WebMediaBatch} from './WebMediaBatch'
+import {makeLabTaskHandoff,type CanvasTaskHandoff} from './webCanvasTaskHandoff'
 import './webMediaLab.css'
 
 const statusLabel={queued:'已排队',running:'测试执行中',completed:'固定测试结果可归档',failed:'已明确测试失败',unknown:'结果未知 · 仅核对原号',cancelled:'已取消测试'}
 const sceneLabel={success:'成功（固定测试文件）',failure:'明确失败',unknown:'结果未知'} as const
 const msg=(e:unknown)=>e instanceof Error?e.message:'未能取得本机测试结果。'
-type Props={workspace:Workspace;onCopy:(w:Work,target?:WorkTarget)=>Promise<void>}
-export function WebMediaLab({workspace,onCopy}:Props){
+type Props={workspace:Workspace;onCopy:(w:Work,target?:WorkTarget)=>Promise<void>;onCanvasTask?:(value:CanvasTaskHandoff)=>void}
+export function WebMediaLab({workspace,onCopy,onCanvasTask}:Props){
  const [scope,setScope]=useState<LabScope>(),[group,chooseGroup]=useState(0),[scenario,chooseScenario]=useState<LabScenario>('success'),[mediaKind,chooseMediaKind]=useState<LabKind>('video'),[prompt,setPrompt]=useState(''),[rights,consent]=useState(false)
  const [review,setReview]=useState<{groupId:number;scenario:LabScenario;prompt:string;mediaKind:LabKind;pricingPolicy:'no-commercial-quote'}>(),[identity,setIdentity]=useState<LabIdentity>(),[task,setTask]=useState<LabTask>(),[uncertain,setUncertain]=useState(false)
  const [recover,setRecover]=useState(''),[recoverGroup,setRecoverGroup]=useState(0),[observe,setObserve]=useState(false),[busy,setBusy]=useState<'check'|'create'|'read'|'cancel'|'archive'>(),[note,say]=useState('')
@@ -74,6 +75,11 @@ export function WebMediaLab({workspace,onCopy}:Props){
    await onCopy(work,project&&slot?{projectId:project.id,stageId:slot.id}:undefined);if(current(id,c))say('本机'+resultName+'已实际归档；未形成真实模型作品或结算。')
   }catch(e){if(current(id,c))say(msg(e))}finally{finish(id,c)}
  }
+ function handoff(){
+  if(!scope||!identity||!task||uncertain||busy||!onCanvasTask)return
+  try{const source=makeLabTaskHandoff(task,identity,scope);setObserve(false);onCanvasTask(source)}
+  catch(e){say(msg(e))}
+ }
  const tweak=()=>{setReview(undefined);consent(false)}
  return <section className="kw-panel kw-media-lab" aria-label="独立本机媒体任务测试">
   <h2>独立本机媒体任务测试</h2><p>此处仅在明确登记的回环 b-test 测试实例中提供真实的本机队列、执行、恢复及固定 MP4 / 原创 PNG 归档流程。不是实际 B、正式模型或商业扣费；服务端正式生成门控仍关闭。普通预览默认不可用。</p>
@@ -99,6 +105,7 @@ export function WebMediaLab({workspace,onCopy}:Props){
    {uncertain&&<p role="status">当前状态待核对。请保留这份原组和操作号，不换号重发。</p>}
    {task&&<dl aria-label="本机测试任务状态"><dt>当前本地状态</dt><dd>{statusLabel[task.state]}（{task.state}）</dd><dt>执行场景</dt><dd>{sceneLabel[task.scenario]}</dd><dt>测试媒体与规格</dt><dd>{labKindLabel(task.mediaKind)} · {labSpecLabel(task.mediaKind)}</dd></dl>}
    {scope&&<div className="kw-lab-actions"><button type="button" disabled={!!busy} onClick={()=>void refresh()}>手动读取当前测试任务</button><button type="button" disabled={!!busy||uncertain||!task||!activeLabState(task.state)} onClick={()=>setObserve(x=>!x)}>{observe?'停止只读观察':'开始只读观察'}</button><button type="button" disabled={!!busy||uncertain||!task||!activeLabState(task.state)} onClick={()=>void cancel()}>取消当前本机测试任务</button></div>}
+   {scope&&identity&&task&&!uncertain&&onCanvasTask&&<button type="button" disabled={!!busy} onClick={handoff}>将此合成测试回执带到画布核对</button>}
    {scope&&task?.resultAvailable&&!uncertain&&<section className="kw-lab-result"><h4>{resultName} · 实际文件归档</h4><p>服务端仅返回与原测试摘要一致的实际 {task.mediaKind==='image'?'原创 PNG':'固定 MP4'} 字节；不是真实模型输出，不读取用户素材。</p>
     <label>可选归档到本机{task.mediaKind==='image'?'图片 / 图文':'视频'}工程<select aria-label="测试片归档工程" value={archiveProject} onChange={e=>{setProject(e.target.value);setStage('')}}><option value="">仅保留在本机作品库</option>{workspace.projects.filter(p=>p.stages.some(s=>s.kind===assetKind)).map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
     {project&&<label>目标阶段<select aria-label="测试片归档阶段" value={archiveStage} onChange={e=>setStage(e.target.value)}><option value="">选择视频阶段</option>{project.stages.filter(s=>s.kind===assetKind).map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
