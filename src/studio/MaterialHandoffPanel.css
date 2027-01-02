@@ -1,0 +1,22 @@
+.material-handoff{margin:24px 0;padding:18px;border:1px solid #dce1ea;border-radius:14px;background:#fff;color:#242d3b}
+.material-handoff h2{margin:5px 0;font-size:1.22rem}.material-handoff p{line-height:1.6;margin:10px 0}
+.material-handoff small,.material-handoff-row span{color:#586475;font-size:.82rem}
+.material-handoff-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;border:1px solid #e0e5ee;border-radius:10px;padding:12px;min-width:0;}
+.material-handoff-controls legend{font-weight:600;padding:0 6px}
+.material-handoff label{display:grid;gap:5px;font-size:.84rem;min-width:0;max-width:100%}
+.material-handoff select,.material-handoff input[type=file],.material-handoff button{max-width:100%;min-height:34px;font:inherit}
+.material-handoff select{max-width:260px;border:1px solid #cad3e0;border-radius:7px;background:white;color:inherit;padding:3px 8px}
+.material-handoff input[type=file]{width:225px;max-width:100%;font-size:.76rem}
+.material-handoff button{padding:6px 11px;border:1px solid #cbd4e3;border-radius:8px;background:#f8faff;color:#293a4f;cursor:pointer}
+.material-handoff button:disabled,.material-handoff input:disabled{opacity:.5;cursor:not-allowed}
+.material-handoff-summary{font-weight:600}
+.material-handoff-list{list-style:none;display:grid;gap:8px;margin:12px 0;padding:0}
+.material-handoff-row{display:flex;gap:12px;justify-content:space-between;align-items:center;border:1px solid #e3e8ef;border-radius:9px;padding:12px}
+.material-handoff-row>div:first-child{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}.material-handoff-row strong{font-size:.9rem}
+.material-handoff-row .material-handoff-linked{color:#196c4d;font-weight:600}
+.material-handoff-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.material-handoff-preview{border:1px solid #dce1e8;padding:12px;border-radius:10px;background:#f4f7fa}
+.material-handoff-preview>div{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.material-handoff-preview img,.material-handoff-preview video{display:block;margin:auto;max-width:100%;max-height:340px}
+.material-handoff .material-handoff-error{color:#a2252c;font-weight:600}
+@media(max-width:700px){.material-handoff{padding:12px}.material-handoff-row{flex-direction:column;align-items:flex-start}.material-handoff-actions{justify-content:flex-start}.material-handoff-controls{display:grid;grid-template-columns:minmax(0,1fr)}.material-handoff-controls select{max-width:100%}}
