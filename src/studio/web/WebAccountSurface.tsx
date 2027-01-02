@@ -20,6 +20,6 @@ export function WebAccountSurface({workspace}:{workspace:Workspace}){
   document.addEventListener('visibilitychange',onVis);window.addEventListener('offline',off);window.addEventListener('pagehide',pagehide);window.addEventListener('pageshow',pageshow)
   return()=>{epoch.current++;current.current?.abort();document.removeEventListener('visibilitychange',onVis);window.removeEventListener('offline',off);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow)}
  },[clear,refresh])
- return <><section className="kw-profile-status" aria-label="本站账户连接"><div role="status">{captions[status]}</div><button type="button" onClick={refresh} disabled={status==='loading'}>重新读取账户</button></section>
+ return <><section className="kw-profile-status" aria-label="本站账户连接"><div role="status">{captions[status]}</div><button type="button" onClick={refresh} disabled={status==='loading'}>重新读取账户</button>{(status==='signed-out'||status==='expired'||status==='ready')&&<a href="/studio/identity">{status==='ready'?'管理本站登录会话':'前往本站登录'}</a>}</section>
  <WebProfileDesk snapshot={value?.snapshot} workspace={value?.status==='ready'?undefined:workspace}/></>
 }

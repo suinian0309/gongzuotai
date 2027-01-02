@@ -2,6 +2,7 @@
 const http=require('node:http')
 const {createWebAccountRoutes}=require('./web-account-routes.cjs')
 const {createWebProjectRoutes}=require('./web-project-routes.cjs')
+const identityRoutes=require('./web-identity-routes.cjs').createWebIdentityRoutes() // no Web registration on local preview
 const {join}=require('node:path')
 const fs=require('node:fs/promises')
 const root=join(__dirname,'../.artifacts/web')
@@ -23,6 +24,7 @@ http.createServer(async(r,res)=>{
  const fail=code=>{res.writeHead(code);res.end()}
  if(r.headers.host!==host)return fail(403)
  try{
+   if(await identityRoutes(r,res))return
    if(typeof r.url==='string'&&(r.url==='/studio/api/assets'||r.url.startsWith('/studio/api/assets/')))return await assetRoutes(r,res)
    if(typeof r.url==='string'&&(r.url==='/studio/api/projects'||r.url.startsWith('/studio/api/projects/')))return await projectRoutes(r,res)
    if(typeof r.url==='string'&&r.url.startsWith('/studio/api/session/'))return await accountRoutes(r,res)
