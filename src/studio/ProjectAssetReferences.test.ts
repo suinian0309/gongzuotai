@@ -26,7 +26,7 @@ describe('cross-project material references',()=>{
  it('exports B projection without source project/work IDs, other files or checkpoints; import copies only linked payload',()=>{
   const {ws,a,b,stage,asset,other}=fixtures()
   const linked=change(ws.projects,ws.works,b.id,stage,asset.id,'attach')
-  const checkpointB={...linked[1],checkpoints:[{id:'older',payload:'历史不导出',sourceProjectId:a.id}]} as StudioProject
+  const checkpointB:StudioProject={...linked[1],checkpoints:[{id:'older',name:'历史不导出',title:a.id,savedAt:1,stages:[],media:[]}]}
   const archive=exportProjectArchive({...ws,projects:[a,checkpointB]},b.id),decoded=readProjectArchive(archive)
   expect(archive).not.toContain(a.id);expect(archive).not.toContain(a.title);expect(archive).not.toContain(other.source)
   expect(archive).not.toContain('历史不导出');expect(archive).not.toContain('checkpoints');expect(archive).not.toContain('源工程隐藏稿件')
