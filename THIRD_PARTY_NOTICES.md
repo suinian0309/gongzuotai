@@ -119,3 +119,6 @@ npm 发行包（`package.json` 的 `files` 白名单）只包含：`lib/`、`loc
 ---
 
 *本文档仅供参考，不构成法律意见。若你对许可证合规有疑问，请咨询专业法律人士。*
+
+## KejiCode Studio Web 补充（2027-01-02）
+Web 新增上游、固定版本、代码许可与使用范围见 [studio/WEB_SOURCES.md](studio/WEB_SOURCES.md)。Web 构建产物 'licenses/' 保留移植代码与画布依赖的完整声明；不捆绑商业参考站的素材和内容。

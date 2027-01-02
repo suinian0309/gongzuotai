@@ -28,4 +28,4 @@ const send:Transport = request => {
 const native=window.studio
 const workspaceHost:WorkspaceHostTransport|undefined=native?.workspaceGet&&native.workspaceSave
   ?{get:native.workspaceGet,save:native.workspaceSave}:undefined
-createRoot(document.getElementById('root')!).render(<Studio send={send} workspaceHost={workspaceHost}/>)
+createRoot(document.getElementById('root')!).render(<Studio send={send} workspaceHost={workspaceHost} webSurface={!native && !window.StudioAndroid && /^https?:$/.test(location.protocol)}/>)

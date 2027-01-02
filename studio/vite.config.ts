@@ -1,3 +1,4 @@
+import {webLicenseAssets} from './web-licenses'
 import {defineConfig} from 'vite'
 import react from '@vitejs/plugin-react'
 import {writeFileSync} from 'node:fs'
@@ -25,7 +26,7 @@ function promptCatalogAsset(){
   }
 }
 export default defineConfig({
- root:'studio', base:'./', plugins:[react(),promptCatalogAsset()],
+ root:'studio', base:'./', plugins:[react(),promptCatalogAsset(),webLicenseAssets()],
  define:{__STUDIO_URL__:JSON.stringify(base)},
  build:{outDir:'../.artifacts/web',emptyOutDir:true,target:'es2020'}
 })

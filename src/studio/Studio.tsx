@@ -1,8 +1,10 @@
-import {lazy,useEffect,useRef,useState} from 'react'
+import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {House,Image,VideoCamera,NotePencil,Gear,ArrowRight,ArrowLeft,Lightning,Folder,Key,SquaresFour,ListChecks,BookOpen,Plus,Stack,ChartBar,CaretRight,CheckCircle,MagnifyingGlass,CirclesFour} from '@phosphor-icons/react'
 import {endpoint,type Transport,type Result,type RequestData} from './gateway'
 import {completedStatus,failedStatus,loadWorkspace,restoreWorkspace,saveWorkspace,normalizeWorkspace,type Workspace,type WorkspaceHostTransport,modelsForPage,modelKind,validTaskID,validWork,maxWorks,type Work,type VideoTask,type StudioLog,type ProjectLink} from './workspace'
 import {workflowTemplates,createStudioProject,updateProjectStage,updateProjectDocument,maxProjects,type StudioProject} from './workflows'
+import type {WebRoute} from './web/webRoutes'
+const WebStudioSurface=lazy(()=>import('./web/WebStudioSurface').then(x=>({default:x.WebStudioSurface})))
 import {ProjectTransferPanel} from './ProjectTransferPanel'
 import {projectForCatalog} from './catalogProject'
 import {useDraftRecovery,DraftRecoveryPanel} from './DraftRecovery'
@@ -75,7 +77,7 @@ function toReference(file:File):Promise<Reference>{
 }
 function workID(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}
 function when(t:number){return new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
-export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;legacy?:(kind?:string)=>void;workspaceHost?:WorkspaceHostTransport;accountHost?:DshAccountTransport}){
+export function Studio({send,legacy,workspaceHost,accountHost,webSurface=false}:{webSurface?:boolean;send:Transport;legacy?:(kind?:string)=>void;workspaceHost?:WorkspaceHostTransport;accountHost?:DshAccountTransport}){
   const localWeb=!legacy&&location.protocol==='http:'&&location.hostname==='127.0.0.1'
   const [page,go]=useState(0),[hero,slide]=useState(0)
   const [key,setKey]=useState(''),[models,setModels]=useState<string[]>([])
@@ -562,7 +564,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     onAdd={(id,c)=>changeProjectHistory(w=>putCheckpoint(w.projects,id,c))} onRemove={(id,c)=>changeProjectHistory(w=>removeCheckpoint(w.projects,id,c))}
     onRestore={r=>changeProjectHistory(w=>addHistoryCopy(w,r).projects)} onUndo={r=>changeProjectHistory(w=>undoHistoryCopy(w,r).projects)}/>})
   projectTools.push({key:'manifest',label:'大素材交接',content:<MaterialHandoffPanel workspace={{projects,works,logs,task,batchQueue}} activeProjectId={activeId} disabled={!loaded||busy}/>})
-  return <div className="pa-root ks ks-pro kc-studio">
+  const nativeView=<div className="pa-root ks ks-pro kc-studio">
     <style>{css+mediaStyle}</style>
     <header className="ks-top"><strong><i>K</i> Kejicode Studio</strong><button className="ks-menu-button" aria-label="打开工作台导航" onClick={()=>setMobileMenu(!mobileMenu)}><CirclesFour/></button>
       <div className="ks-crumb"><span>工作空间</span><CaretRight size={13}/><b>{gallery?'提示词中心':titles[page]}</b></div>
@@ -679,4 +681,12 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     </main></div></div>
     <footer>{[0,6,4,7].map(i=>navItem(i,i===6?'项目':i===7?'任务':titles[i]))}<button onClick={()=>setMobileMenu(v=>!v)}><CirclesFour size={20}/><span>更多</span></button></footer>
   </div>
+  function navigateWebTool(r:WebRoute){
+    if(r==='inspiration'){galleryOpen();return}
+    const map:Partial<Record<WebRoute,number>>={drama:6,projects:6,tasks:7,write:3,assets:4,settings:5}
+    const target=map[r];if(target===undefined)return
+    if(r==='drama'){const existing=projects.find(p=>p.type==='video');setActiveId(existing?.id||'')}
+    open(target)
+  }
+  return webSurface?<Suspense fallback={<div role="status">正在打开创作空间…</div>}><WebStudioSurface workspace={{works,projects,logs,task,batchQueue}} existing={nativeView} onTool={navigateWebTool} onProject={p=>{if(!loaded||!storageReady||hostBlocked.current||locked.current||busy||live.current.projects.length>=maxProjects)return false;const next=[p,...live.current.projects];live.current={...live.current,projects:next};setProjects(next);setActiveId(p.id);return true}}/></Suspense>:nativeView
 }

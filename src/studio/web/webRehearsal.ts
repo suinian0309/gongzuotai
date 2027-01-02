@@ -11,7 +11,7 @@ export function makeReview(d:DemoDraft,m:DemoModel|undefined,now=Date.now(),id=c
  if(m.billing.basis==='second'&&(!d.seconds||d.seconds<=0))throw Error('请先选定时长')
  if(!Number.isFinite(m.billing.amount)||m.billing.amount<0||m.billing.amount>100000)throw Error('无有效报价')
  const total=+(m.billing.amount*(m.billing.basis==='second'?d.seconds!:1)).toFixed(4)
- return {id,expiresAt:now+3*60_000,label:m.label,basis:m.billing.basis==='second'?'按秒':'按次',total,mode:[m.kind,d.ratio,d.seconds?d.seconds+'s':'',d.resolution].filter(Boolean).join(' · '),draft:{...d,prompt}}
+ return {id,expiresAt:now+3*60_000,label:m.label,basis:m.billing.basis==='second'?'按秒':'按次',total,mode:[m.kind,d.ratio,d.seconds?d.seconds+'s':'',d.resolution].filter(Boolean).join(' · '),draft:{modelId:d.modelId,ratio:d.ratio,seconds:d.seconds,resolution:d.resolution,prompt}}
 }
 export function acceptReview(r:RehearsalReview,now=Date.now()){
  if(now>=r.expiresAt)throw Error('演示报价已过期，请重新预览')

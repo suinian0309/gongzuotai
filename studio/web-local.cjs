@@ -10,7 +10,7 @@ const {relay}=require(out)
 const endpoint=require('./endpoint.json')
 const port=Number(process.env.STUDIO_PORT||18762)
 const host='127.0.0.1:'+port
-const mime={js:'text/javascript',css:'text/css',png:'image/png',html:'text/html',woff2:'font/woff2',svg:'image/svg+xml'}
+const mime={txt:'text/plain; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',html:'text/html',woff2:'font/woff2',svg:'image/svg+xml'}
 http.createServer(async(r,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('X-Content-Type-Options','nosniff')
@@ -38,7 +38,7 @@ http.createServer(async(r,res)=>{
      return
    }
    const path=r.url==='/'?'/index.html':r.url
-   if(path!=='/index.html'&&!/^\/assets\/[A-Za-z0-9_.-]+\.(js|css|png|svg|woff2)$/.test(path))return fail(404)
+   if(path!=='/index.html'&&!/^\/licenses\/[a-zA-Z0-9_.-]{1,72}\.txt$/.test(path)&&!/^\/assets\/[A-Za-z0-9_.-]+\.(js|css|png|svg|woff2)$/.test(path))return fail(404)
    const data=await fs.readFile(join(root,path))
    res.setHeader('Content-Type',mime[path.split('.').pop()]);res.end(data)
  }catch(e){
