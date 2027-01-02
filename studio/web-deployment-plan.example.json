@@ -1,0 +1,56 @@
+{
+  "format": "kejicode.studio.deployment-plan",
+  "version": 1,
+  "mode": "production-plan-only",
+  "transport": "direct-https-app",
+  "registration": {
+    "environment": "production",
+    "region": "placeholder-region",
+    "tenantId": "placeholder-tenant",
+    "issuer": "https://issuer.example.invalid",
+    "clientId": "studio-web-placeholder",
+    "clientType": "web",
+    "origin": "https://studio.example.invalid",
+    "callback": "https://studio.example.invalid/studio/identity/callback",
+    "authorizationEndpoint": "https://issuer.example.invalid/oauth/authorize",
+    "registrationVerified": true,
+    "scopes": [
+      "profile",
+      "usage:read",
+      "balance:read"
+    ],
+    "webCatalog": {
+      "registered": true,
+      "models": true,
+      "mediaRead": true,
+      "mediaQuote": true,
+      "mediaTasks": true
+    },
+    "webProjects": {
+      "registered": true
+    },
+    "webAssets": {
+      "registered": true
+    }
+  },
+  "references": {
+    "registrationEvidence": "EXAMPLE-NOT-VERIFIED-registrationEvidence",
+    "identityAuthority": "EXAMPLE-NOT-VERIFIED-identityAuthority",
+    "providerGrant": "EXAMPLE-NOT-VERIFIED-providerGrant",
+    "accountAdapter": "EXAMPLE-NOT-VERIFIED-accountAdapter",
+    "projectGrant": "EXAMPLE-NOT-VERIFIED-projectGrant",
+    "assetGrant": "EXAMPLE-NOT-VERIFIED-assetGrant",
+    "projectStore": "EXAMPLE-NOT-VERIFIED-projectStore",
+    "assetStore": "EXAMPLE-NOT-VERIFIED-assetStore",
+    "quotaAndRetentionPolicy": "EXAMPLE-NOT-VERIFIED-quotaAndRetentionPolicy",
+    "deletionCutoffPolicy": "EXAMPLE-NOT-VERIFIED-deletionCutoffPolicy",
+    "backupRestoreEvidence": "EXAMPLE-NOT-VERIFIED-backupRestoreEvidence",
+    "rollbackPlan": "EXAMPLE-NOT-VERIFIED-rollbackPlan"
+  },
+  "disabled": {
+    "mediaInvoke": true,
+    "payment": true,
+    "syntheticDialogue": true,
+    "syntheticMedia": true
+  }
+}

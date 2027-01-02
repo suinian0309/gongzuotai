@@ -6,7 +6,9 @@ import {starterCatalog} from './starter-catalog'
 import {normalizeGalleryEntries} from '../src/studio/promptGalleryData'
 const base=process.env.STUDIO_URL
 if(!base || !/^https:\/\/[a-zA-Z0-9.-]+\/v1$/.test(base)) throw Error('Set STUDIO_URL to the HTTPS gateway ending in /v1')
-writeFileSync('studio/endpoint.json',JSON.stringify(base))
+if(process.env.STUDIO_OFFLINE_RELEASE==='1'){
+  if(base!=='https://fixture.invalid/v1')throw Error('Offline preview must use only the reserved non-provider endpoint')
+}else writeFileSync('studio/endpoint.json',JSON.stringify(base))
 
 // Keep original Studio starter prompts in a local, lazy-loaded classic JS asset. The
 // Electron file origin and Android WebView asset bridge can both load it,
