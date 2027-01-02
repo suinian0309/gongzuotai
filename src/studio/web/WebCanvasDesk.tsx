@@ -9,6 +9,8 @@ import {computeNodeAlignment,type AlignmentGuide} from './vendor/infinite-canvas
 import {appendCanvasTemplate,canvasTemplates,canvasToPrompt,exportCanvasPng,layoutCanvasDraft,recordCanvasHistory,searchCanvasNodes,stepCanvasHistory,type CanvasHistory,type TemplateId} from './WebCanvasTools'
 import {canvasLicenses} from './vendor/CanvasLicenses'
 import {WebCanvasRunner} from './WebCanvasRunner'
+import {WebCanvasTemplateLibrary} from './WebCanvasTemplateLibrary'
+import {applyCanvasTemplate,canvasFromTemplate,type CanvasTemplate} from './WebCanvasTemplates'
 import type {LocalAction} from './WebCanvasRun'
 import './WebCanvasDesk.css'
 
@@ -84,6 +86,12 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
  function addTemplate(){
   try{const document=appendCanvasTemplate(current,template);record();pendingFit.current=true;restore(document,true);report('已追加本机模板，现有草稿及连接保留。')}
   catch(e){report(e instanceof Error?e.message:'模板添加失败',true)}
+ }
+ function applyLocalTemplate(recipe:CanvasTemplate,mode:'append'|'replace'){
+  if(disabled)return false
+  if(mode==='replace'&&dirty&&!window.confirm('从模板开始独立新草稿？当前未保存的草稿不会自动存档，可先取消并保存。'))return false
+  const next=mode==='append'?applyCanvasTemplate(current,recipe):canvasFromTemplate(recipe)
+  record();pendingFit.current=true;restore(next,true);report('已打开所选模板的独立可编辑副本。');return true
  }
  function appendDraftRun(){
   if(!draftPrompt?.trim()||draftPrompt.length>16000)return
@@ -211,6 +219,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt}:Props){
    </ReactFlow></CanvasEditing.Provider>
    {!nodes.length&&<div className="ks-canvas-empty">添加文字或图像节点，开始编排你的创作流程。</div>}
   </div>
+  <WebCanvasTemplateLibrary document={current} selectedIds={nodes.filter(n=>n.selected).map(n=>n.id)} disabled={disabled} onApply={applyLocalTemplate}/>
   <WebCanvasRunner document={current} disabled={disabled} onUsePrompt={onUsePrompt}/>
   <div className="ks-canvas-prompt"><h3>工作流提示词草稿</h3><p>按连接关系整理选中的节点（未选则整理全图），包含文字与依赖关系，不附图片内容、不自动提交。你可以修改后带回创作台。</p><button type="button" disabled={disabled||!nodes.length} onClick={prepareGraphPrompt}>整理工作流提示词</button><textarea aria-label="可编辑工作流提示词" value={graphPrompt} maxLength={32768} rows={5} onChange={e=>setGraphPrompt(e.target.value)} placeholder="先整理画布内容，也可以自行输入…" disabled={disabled}/><button type="button" disabled={disabled||!graphPrompt.trim()||!onUsePrompt} onClick={()=>onUsePrompt?.(graphPrompt)}>将提示词带回创作台</button></div>
   <p className="ks-canvas-history-note">撤销/重做保留最多20步（大图按内存预算缩减），文本连续输入合并为一步；历史仅在当前打开的画布内，不覆盖已保存版本。PNG为可见节点与连接的快照，完整内容使用JSON画布包。</p>
