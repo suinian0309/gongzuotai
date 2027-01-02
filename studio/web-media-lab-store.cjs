@@ -76,6 +76,12 @@ function createMediaLabStore({filename,fixtureBytes,imageFixtureBytes,queueMs=25
   db.prepare('INSERT OR IGNORE INTO lab_batch_spaces(owner,ref) VALUES(?,?)').run(owner,randomUUID())
   return db.prepare('SELECT ref FROM lab_batch_spaces WHERE owner=?').get(owner).ref
  }
- return {create,get,cancel,result,batchSpace,kinds:()=>[...configured],close:()=>{if(!closed){closed=true;clearInterval(timer);db.close()}}}
+ // Explicit owner-scoped synthetic history. No supplier refresh, prompt, user data,
+ // foreign app receipt, fixture bytes or current price is returned.
+ function history(owner,groups,allowedKinds=configured){
+  if(typeof owner!=='string'||!Array.isArray(groups)||!groups.length||groups.length>8||!groups.every(group)||!Array.isArray(allowedKinds)||!allowedKinds.length||allowedKinds.length>2||!allowedKinds.every(k=>configured.includes(k)))fail(400,'invalid-request')
+  return db.prepare('SELECT * FROM lab_tasks WHERE owner=? AND grp IN ('+groups.map(()=>'?').join(',')+') AND media_kind IN ('+allowedKinds.map(()=>'?').join(',')+') ORDER BY created DESC, op DESC LIMIT 40').all(owner,...groups,...allowedKinds).map(publicTask)
+ }
+ return {create,get,cancel,result,batchSpace,history,kinds:()=>[...configured],close:()=>{if(!closed){closed=true;clearInterval(timer);db.close()}}}
 }
 module.exports={createMediaLabStore,LabError}

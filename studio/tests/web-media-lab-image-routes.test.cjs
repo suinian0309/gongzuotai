@@ -5,19 +5,19 @@ const site={environment:'b-test',region:'fixture',tenantId:'studio',issuer:'http
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 async function setup(){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-image-lab-')),video=makeFixture(dir),image=makeImageFixture(dir),otherImage=makeImageFixture(dir,'0x785143')
- let registeredKinds=['video','image'],scopeKinds=['video','image'],store,routes,server
+ let registeredKinds=['video','image'],scopeKinds=['video','image'],scopeGroups=[7,8],store,routes,server
  const binding={...site,sessionRef:'fixture',generation:'one',subject:'u_3',scopes:['profile'],expiresAt:Date.now()+600000,groupId:7,allowedGroupIds:[7,8]}
  server=http.createServer((q,r)=>void routes(q,r));await new Promise(ok=>server.listen(0,'127.0.0.1',ok));const origin='http://127.0.0.1:'+server.address().port
  function init(imageBytes=image){
   store?.close()
   store=createMediaLabStore({filename:path.join(dir,'fixture.db'),fixtureBytes:video,imageFixtureBytes:imageBytes,queueMs:800,runMs:900})
-  routes=createMediaLabRoutes({origin,sites:[{...site,webMediaLab:{registered:true,synthetic:true,mediaKinds:registeredKinds}}],adapter:{async resolveSession(){return {state:'authenticated',binding}},async isSessionCurrent(){return true},async authorizeMediaLab(b){return {binding:b,bindingRef:'synthetic-app',synthetic:true,groupIds:[7,8],mediaKinds:scopeKinds}}},store})
+  routes=createMediaLabRoutes({origin,sites:[{...site,webMediaLab:{registered:true,synthetic:true,mediaKinds:registeredKinds}}],adapter:{async resolveSession(){return {state:'authenticated',binding}},async isSessionCurrent(){return true},async authorizeMediaLab(b){return {binding:b,bindingRef:'synthetic-app',synthetic:true,groupIds:scopeGroups,mediaKinds:scopeKinds}}},store})
  }
  init()
  const req=(suffix,ctx,body)=>fetch(origin+'/studio/api/media-lab'+suffix,{method:body?'POST':'GET',headers:{...(ctx?{'X-Studio-Lab-Context':ctx}:{}),...(body?{'Content-Type':'application/json',Origin:origin}:{})},...(body?{body:JSON.stringify(body)}:{})})
  const open=async()=>{const r=await req('/status');assert.equal(r.status,200);return await r.json()}
  const submit=(ctx,op,g,scenario='success',mediaKind='image',pricingAcknowledged='no-commercial-quote')=>req('/tasks',ctx,{version:1,operationId:op,groupId:g,scenario,mediaKind,prompt:'自有原创图片测试',pricingAcknowledged})
- return {dir,video,image,otherImage,open,req,submit,restart:init,scope:v=>{scopeKinds=v},registration:v=>{registeredKinds=v;init()},close:async()=>{store?.close();await new Promise(ok=>server.close(ok));fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100})}}
+ return {dir,video,image,otherImage,open,req,submit,restart:init,scope:v=>{scopeKinds=v},groups:v=>{scopeGroups=v},subject:v=>{binding.subject=v},registration:v=>{registeredKinds=v;init()},close:async()=>{store?.close();await new Promise(ok=>server.close(ok));fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100})}}
 }
 const p=(op,g,action='')=>'/tasks/'+op+action+'?groupId='+g
 test('actual PNG lifecycle: explicit registered media grant and noncommercial quote acknowledgment, global original ID and exact bytes',async()=>{
@@ -60,4 +60,18 @@ test('existing isolated video database migrates only local kind column and prese
  const q=store.get('legacy-owner',op,7);assert.equal(q.mediaKind,'video');assert.equal(q.state,'completed');assert.deepEqual(store.result('legacy-owner',op,7).bytes,video)
  assert.throws(()=>store.create('legacy-owner',{operationId:op,groupId:8,scenario:'success',mediaKind:'image'}),{status:409})
  }finally{store?.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100})}
+})
+
+test('explicit scoped history persists original operations, excludes other owner/group/type and marks changed fixture unavailable',async()=>{
+ const f=await setup();try{
+ const a=randomUUID(),b=randomUUID(),c=randomUUID()
+ let grant=await f.open();const hist=async()=>{const r=await f.req('/history',grant.context);assert.equal(r.status,200);const v=await r.json();assert.deepEqual(Object.keys(v).sort(),['kind','state','tasks','version']);assert.equal(v.kind,'synthetic-local');return v.tasks}
+ assert.deepEqual(await hist(),[]);assert.equal((await f.req('/history',undefined)).status,409);assert.equal((await f.req('/history?owner=other',grant.context)).status,404)
+ assert.equal((await f.submit(grant.context,a,7,'success','image')).status,201);assert.equal((await f.submit(grant.context,b,8,'failure','video')).status,201);assert.equal((await f.submit(grant.context,c,8,'unknown','image')).status,201)
+ await wait(1900);let h=await hist();assert.equal(h.length,3);assert.equal(h.find(t=>t.operationId===a).resultAvailable,true);assert.equal(h.find(t=>t.operationId===b).state,'failed');assert.equal(h.find(t=>t.operationId===c).state,'unknown');assert(!/原创图片测试|price|prompt|balance/.test(JSON.stringify(h)))
+ f.scope(['video']);assert.equal((await f.req('/history',grant.context)).status,409);grant=await f.open();assert.deepEqual((await hist()).map(t=>t.operationId),[b])
+ f.groups([7]);grant=await f.open();assert.deepEqual(await hist(),[])
+ f.scope(['video','image']);f.groups([7,8]);f.subject('u_9');grant=await f.open();assert.deepEqual(await hist(),[])
+ f.subject('u_3');f.restart(f.otherImage);grant=await f.open();h=await hist();assert.equal(h.length,3);assert.equal(h.find(t=>t.operationId===a).state,'completed');assert.equal(h.find(t=>t.operationId===a).resultAvailable,false);assert.equal((await f.req(p(a,7,'/result'),grant.context)).status,409);assert.equal((await f.submit(grant.context,a,7)).status,409)
+ }finally{await f.close()}
 })

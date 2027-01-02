@@ -4,6 +4,8 @@ import type {WorkTarget} from './webWorkAssets'
 import {activeLabState,cancelLabTask,copyLabResult,createLabTask,labOperation,loadLabScope,readLabTask,validLabPrompt,labKindLabel,labSpecLabel,LabIssue,type LabScope,type LabIdentity,type LabScenario,type LabTask,type LabKind} from './webMediaLab'
 import {WebMediaBatch} from './WebMediaBatch'
 import {makeLabTaskHandoff,type CanvasTaskHandoff} from './webCanvasTaskHandoff'
+import {WebMediaLabResult} from './WebMediaLabResult'
+import {WebMediaLabHistory} from './WebMediaLabHistory'
 import './webMediaLab.css'
 
 const statusLabel={queued:'已排队',running:'测试执行中',completed:'固定测试结果可归档',failed:'已明确测试失败',unknown:'结果未知 · 仅核对原号',cancelled:'已取消测试'}
@@ -73,7 +75,7 @@ export function WebMediaLab({workspace,onCopy,onCanvasTask}:Props){
   const run=start('archive');if(!run)return;const {id,c}=run
   try{const work=await copyLabResult(scope,identity,task.mediaKind,c.signal);if(!current(id,c))return
    await onCopy(work,project&&slot?{projectId:project.id,stageId:slot.id}:undefined);if(current(id,c))say('本机'+resultName+'已实际归档；未形成真实模型作品或结算。')
-  }catch(e){if(current(id,c))say(msg(e))}finally{finish(id,c)}
+  }catch(e){if(current(id,c)){if(e instanceof LabIssue&&e.state==='result-unavailable')setTask(t=>t?{...t,resultAvailable:false}:t);say(msg(e))}}finally{finish(id,c)}
  }
  function handoff(){
   if(!scope||!identity||!task||uncertain||busy||!onCanvasTask)return
@@ -103,15 +105,17 @@ export function WebMediaLab({workspace,onCopy,onCanvasTask}:Props){
   </div>}
   {identity&&<section className="kw-lab-receipt"><h3>本机测试操作 · 非商业账务</h3><p>原组 #{identity.groupId}</p><data aria-label="当前本机测试操作号" value={identity.operationId}>{identity.operationId}</data>
    {uncertain&&<p role="status">当前状态待核对。请保留这份原组和操作号，不换号重发。</p>}
-   {task&&<dl aria-label="本机测试任务状态"><dt>当前本地状态</dt><dd>{statusLabel[task.state]}（{task.state}）</dd><dt>执行场景</dt><dd>{sceneLabel[task.scenario]}</dd><dt>测试媒体与规格</dt><dd>{labKindLabel(task.mediaKind)} · {labSpecLabel(task.mediaKind)}</dd></dl>}
+   {task&&<dl aria-label="本机测试任务状态"><dt>当前本地状态</dt><dd>{task.state==='completed'&&!task.resultAvailable?'已完成但原测试文件不可用 · 不重发、不推断费用或退款':statusLabel[task.state]}（{task.state}）</dd><dt>执行场景</dt><dd>{sceneLabel[task.scenario]}</dd><dt>测试媒体与规格</dt><dd>{labKindLabel(task.mediaKind)} · {labSpecLabel(task.mediaKind)}</dd></dl>}
    {scope&&<div className="kw-lab-actions"><button type="button" disabled={!!busy} onClick={()=>void refresh()}>手动读取当前测试任务</button><button type="button" disabled={!!busy||uncertain||!task||!activeLabState(task.state)} onClick={()=>setObserve(x=>!x)}>{observe?'停止只读观察':'开始只读观察'}</button><button type="button" disabled={!!busy||uncertain||!task||!activeLabState(task.state)} onClick={()=>void cancel()}>取消当前本机测试任务</button></div>}
    {scope&&identity&&task&&!uncertain&&onCanvasTask&&<button type="button" disabled={!!busy} onClick={handoff}>将此合成测试回执带到画布核对</button>}
    {scope&&task?.resultAvailable&&!uncertain&&<section className="kw-lab-result"><h4>{resultName} · 实际文件归档</h4><p>服务端仅返回与原测试摘要一致的实际 {task.mediaKind==='image'?'原创 PNG':'固定 MP4'} 字节；不是真实模型输出，不读取用户素材。</p>
+    <WebMediaLabResult key={identity.operationId+':'+scope.context} scope={scope} identity={identity} mediaKind={task.mediaKind} disabled={!!busy} onTask={t=>{setTask(t);setUncertain(false)}} onUnavailable={()=>setTask(t=>t?{...t,resultAvailable:false}:t)} onGrantLost={clearGrant}/>
     <label>可选归档到本机{task.mediaKind==='image'?'图片 / 图文':'视频'}工程<select aria-label="测试片归档工程" value={archiveProject} onChange={e=>{setProject(e.target.value);setStage('')}}><option value="">仅保留在本机作品库</option>{workspace.projects.filter(p=>p.stages.some(s=>s.kind===assetKind)).map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
     {project&&<label>目标阶段<select aria-label="测试片归档阶段" value={archiveStage} onChange={e=>setStage(e.target.value)}><option value="">选择视频阶段</option>{project.stages.filter(s=>s.kind===assetKind).map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
     <button type="button" disabled={!!busy||already||!!archiveProject&&!slot} onClick={()=>void archive()}>归档{resultName}到本机</button>{already&&<p>此操作的独立{resultName}已在本机，不重复归档。</p>}</section>}
    {canNew&&<button type="button" disabled={!!busy} onClick={reset}>准备新的独立测试</button>}
   </section>}
+  {scope&&<WebMediaLabHistory key={'history-'+scope.context} scope={scope} disabled={!!busy} onGrantLost={clearGrant} onRecover={q=>{if(identity&&(identity.operationId!==q.operationId||identity.groupId!==q.groupId)&&!window.confirm('切换到另一个已存在的测试操作进行核对？不会创建新任务。'))return;setObserve(false);setTask(undefined);setUncertain(true);void refresh(q)}}/>}
   {scope&&<WebMediaBatch key={scope.context} scope={scope} workspace={workspace} onCopy={onCopy} onGrantLost={clearGrant}/>}
   {busy&&busy!=='archive'&&<button type="button" onClick={stop}>停止等待当前测试操作</button>}
   <p role="status">{busy?'正在处理本机测试…':note}</p>

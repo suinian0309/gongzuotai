@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import type {Work,Workspace} from '../workspace'
 import type {WorkTarget} from './webWorkAssets'
 import {activeLabState,cancelLabTask,copyLabResult,createLabTask,labKindLabel,labSpecLabel,loadLabBatchRef,readLabTask,validLabPrompt,LabIssue,type LabScope,type LabTask,type LabScenario} from './webMediaLab'
+import {WebMediaLabResult} from './WebMediaLabResult'
 import {addSources,batchLimit,claimRow,dropRow,editRow,permitsRow,sourceExists,sourceKey,sources,updateRows,type BatchRow} from './webMediaBatch'
 
 type Props={scope:LabScope;workspace:Workspace;onCopy:(w:Work,target?:WorkTarget)=>Promise<void>;onGrantLost:(s:string)=>void}
@@ -16,6 +17,7 @@ export function WebMediaBatch({scope,workspace,onCopy,onGrantLost}:Props){
  const [ref,setRef]=useState(''),[rows,setRows]=useState<BatchRow[]>([]),[project,chooseProject]=useState(''),[selected,select]=useState<string[]>([])
  const [edits,setEdits]=useState<Record<string,Edit>>({}),[rights,setRights]=useState<Record<string,boolean>>({}),[review,setReview]=useState<Record<string,BatchRow>>({})
  const [tasks,setTasks]=useState<Record<string,LabTask>>({}),[issues,setIssues]=useState<Record<string,string>>({}),[note,say]=useState('正在检查本机批量恢复空间…')
+ const [filterText,setFilterText]=useState(''),[filterState,setFilterState]=useState('all'),[filterProject,setFilterProject]=useState('')
  const [busy,setBusy]=useState<'local'|'create'|'read'|'cancel'|'archive'>()
  const active=useRef<AbortController>(),mounted=useRef(true),ws=useRef(workspace);ws.current=workspace
  function current(c:AbortController){return mounted.current&&active.current===c&&!c.signal.aborted}
@@ -61,7 +63,14 @@ export function WebMediaBatch({scope,workspace,onCopy,onGrantLost}:Props){
  }
  function remove(r:BatchRow){if(r.operationId)return;void local(rows=>dropRow(rows,r),()=>{clearReview(r.id);say('仅移除了未确认草稿。')})}
  const visibleRows=rows.filter(r=>scope.mediaKinds.includes(r.mediaKind)&&(!r.groupId||scope.groups.includes(r.groupId)))
- const ready=visibleRows.filter(r=>!r.operationId&&review[r.id]?.revision===r.revision&&rights[r.id]&&sourceExists(workspace,r)&&permitsRow(scope,r))
+ const isArchived=(r:BatchRow)=>!!r.operationId&&workspace.works.some(w=>w.id==='lab_'+r.operationId)
+ const filtered=visibleRows.map((r,index)=>({r,index})).filter(({r})=>{
+  const t=tasks[r.id],state=!r.operationId?'draft':!t?'unverified':t.state==='completed'&&!t.resultAvailable?'missing':t.state
+  const projectTitle=workspace.projects.find(p=>p.id===r.projectId)?.title??''
+  return (!filterProject||filterProject===r.projectId)&&(filterState==='all'||filterState===state||filterState==='archived'&&isArchived(r))&&[r.label,projectTitle,r.operationId??''].some(v=>v.toLowerCase().includes(filterText.trim().toLowerCase()))
+ })
+ const filtering=!!(filterText.trim()||filterState!=='all'||filterProject)
+ const ready=filtered.map(x=>x.r).filter(r=>!r.operationId&&review[r.id]?.revision===r.revision&&rights[r.id]&&sourceExists(workspace,r)&&permitsRow(scope,r))
  async function submit(batch:BatchRow[]){
   if(!batch.length||!ref||batch.some(r=>!ready.some(v=>v.id===r.id))||!window.confirm('确认仅创建 '+batch.length+' 项已逐行预检的本机合成任务？没有商业报价、付款或真实模型调用；每项只创建一次。'))return
   const c=start('create');if(!c)return
@@ -119,7 +128,7 @@ export function WebMediaBatch({scope,workspace,onCopy,onGrantLost}:Props){
    if(!current(c))return
    if(!sourceExists(ws.current,r)||ws.current.works.some(x=>x.id===w.id))throw Error('原工程来源已变更或作品已归档，不会写入。')
    await onCopy(w,{projectId:r.projectId,stageId:r.stageId});if(current(c))say('单项固定测试文件已归档到原工程阶段。')
-  }catch(e){if(current(c))fail(e)}finally{finish(c)}
+  }catch(e){if(current(c)){if(e instanceof LabIssue&&e.state==='result-unavailable')setTasks(old=>old[r.id]?{...old,[r.id]:{...old[r.id],resultAvailable:false}}:old);fail(e)}}finally{finish(c)}
  }
  return <section className="kw-lab-batch" aria-label="独立本机批量创作测试">
   <h3>本机批量创作待办 · 仅合成测试</h3><p>真实工程的多个镜头、图文页面或图片阶段可以成为独立本机待办。每一项先编辑、保存并单独确认文字权利和非商业测试预检；只有显式确认才会取得一个原操作号。不会提交真实模型、实际 B 或付款。归档只关联原工程阶段，不覆盖镜头或页面的已有素材。</p>
@@ -129,15 +138,21 @@ export function WebMediaBatch({scope,workspace,onCopy,onGrantLost}:Props){
     {sourceList.map(s=><label className="kw-lab-check" key={sourceKey(s)}><input type="checkbox" aria-label={'批量选择 '+s.label} disabled={keys.has(sourceKey(s))} checked={keys.has(sourceKey(s))||selected.includes(sourceKey(s))} onChange={e=>select(old=>e.target.checked?[...old,sourceKey(s)]:old.filter(x=>x!==sourceKey(s)))}/>{s.label} · {labKindLabel(s.mediaKind)}{keys.has(sourceKey(s))?'（已在待办）':''}</label>)}
     <button type="button" disabled={!selected.length} onClick={add}>添加所选为独立待办</button>
    </fieldset>
-   <div className="kw-lab-actions"><button type="button" disabled={!!busy||!ready.length} onClick={()=>void submit(ready)}>确认创建已预检项（{ready.length}）</button><button type="button" disabled={!!busy||!visibleRows.some(r=>r.operationId)} onClick={()=>void inspect(visibleRows)}>核对全部已确认原操作</button></div>
+   <div className="kw-lab-actions"><button type="button" disabled={!!busy||!ready.length} onClick={()=>void submit(ready)}>{filtering?'确认创建筛选内已预检项':'确认创建已预检项'}（{ready.length}）</button><button type="button" disabled={!!busy||!visibleRows.some(r=>r.operationId)} onClick={()=>void inspect(visibleRows)}>核对全部已确认原操作</button></div>
    <p>关闭页面、停止等待或单项结果未知都不会重试；暂停只停止后续本机创建和等待，取消必须明确针对某个排队或执行中的原任务。归档逐项确认，不存在自动批量领取。</p>
+   <div className="kw-lab-batch-filters"><label>搜索待办或原操作号<input aria-label="批量测试搜索" type="search" value={filterText} onChange={e=>setFilterText(e.target.value)}/></label>
+    <label>原工程筛选<select aria-label="批量测试筛选工程" value={filterProject} onChange={e=>setFilterProject(e.target.value)}><option value="">全部工程</option>{Array.from(new Set(visibleRows.map(r=>r.projectId))).map(id=><option key={id} value={id}>{workspace.projects.find(p=>p.id===id)?.title??'原工程不可用'}</option>)}</select></label>
+    <label>状态筛选<select aria-label="批量测试筛选状态" value={filterState} onChange={e=>setFilterState(e.target.value)}><option value="all">全部状态</option><option value="draft">未确认草稿</option><option value="unverified">原操作待核对</option>{Object.entries(label).map(([value,v])=><option key={value} value={value}>{v}</option>)}<option value="missing">完成但原件不可用</option><option value="archived">已归档作品</option></select></label>
+    <button type="button" onClick={()=>{setFilterText('');setFilterProject('');setFilterState('all')}}>清除批量筛选</button></div>
+   <p>当前筛选 {filtered.length} / {visibleRows.length} 项；只确认筛选内已逐行预检的草稿。历史原操作保留，不会因过滤删除。</p>
    {visibleRows.length!==rows.length&&<p>原授权已变化，部分原待办保留但当前不可见，不会重新提交。</p>}
-   {visibleRows.map((r,index)=>{const t=tasks[r.id],f=form(r),exists=sourceExists(workspace,r),archived=!!r.operationId&&workspace.works.some(w=>w.id==='lab_'+r.operationId),reviewed=ready.some(v=>v.id===r.id)
+   {filtered.map(({r,index})=>{const t=tasks[r.id],f=form(r),exists=sourceExists(workspace,r),archived=!!r.operationId&&workspace.works.some(w=>w.id==='lab_'+r.operationId),reviewed=ready.some(v=>v.id===r.id)
     return <article className="kw-lab-row" key={r.id} aria-label={'批量待办 '+(index+1)}>
      <h4>{index+1}. {r.label} · {labKindLabel(r.mediaKind)}</h4><p>{workspace.projects.find(p=>p.id===r.projectId)?.title??'原工程不可用'} · {labSpecLabel(r.mediaKind)} · 商业报价不适用</p>
      {!exists&&<p>原工程或来源项已不可用，不允许提交或关联归档。</p>}
-     {r.operationId?<><data aria-label={'批量原操作号 '+(index+1)} value={r.operationId}>{r.operationId}</data><p>原组 #{r.groupId} · {scene[r.scenario]}</p><p aria-label={'批量状态 '+(index+1)}>{t?label[t.state]+'（'+t.state+'）':'原操作待核对'}{issues[r.id]?' · '+issues[r.id]:''}</p>
-      <div className="kw-lab-actions"><button type="button" disabled={!!busy||!permitsRow(scope,r)} onClick={()=>void inspect([r])}>只读核对第 {index+1} 项</button><button type="button" disabled={!!busy||!t||!activeLabState(t.state)||!permitsRow(scope,r)} onClick={()=>void cancel(r)}>取消第 {index+1} 项原测试</button><button type="button" disabled={!!busy||archived||!exists||!t?.resultAvailable||!permitsRow(scope,r)} onClick={()=>void archive(r)}>归档第 {index+1} 项测试文件</button></div>{archived&&<p>此原操作文件已在本机作品库，不再重复归档。</p>}</>
+     {r.operationId?<><data aria-label={'批量原操作号 '+(index+1)} value={r.operationId}>{r.operationId}</data><p>原组 #{r.groupId} · {scene[r.scenario]}</p><p aria-label={'批量状态 '+(index+1)}>{t?(t.state==='completed'&&!t.resultAvailable?'已完成但原测试文件不可用 · 不重发、不推断费用或退款':label[t.state])+'（'+t.state+'）':'原操作待核对'}{issues[r.id]?' · '+issues[r.id]:''}</p>
+      <div className="kw-lab-actions"><button type="button" disabled={!!busy||!permitsRow(scope,r)} onClick={()=>void inspect([r])}>只读核对第 {index+1} 项</button><button type="button" disabled={!!busy||!t||!activeLabState(t.state)||!permitsRow(scope,r)} onClick={()=>void cancel(r)}>取消第 {index+1} 项原测试</button><button type="button" disabled={!!busy||archived||!exists||!t?.resultAvailable||!permitsRow(scope,r)} onClick={()=>void archive(r)}>归档第 {index+1} 项测试文件</button></div>{t?.resultAvailable&&permitsRow(scope,r)&&<WebMediaLabResult key={r.operationId+':'+scope.context} scope={scope} identity={identity(r)} mediaKind={r.mediaKind} actionLabel={' · 第 '+(index+1)+' 项'} disabled={!!busy} onTask={v=>setTasks(old=>({...old,[r.id]:v}))} onUnavailable={()=>setTasks(old=>old[r.id]?{...old,[r.id]:{...old[r.id],resultAvailable:false}}:old)} onGrantLost={onGrantLost}/>}
+      {archived&&<p>此原操作文件已在本机作品库，不再重复归档。若需删除本机作品，请在作品库解除现有工程/版本引用后明确操作；原测试记录不会被删除。</p>}</>
       :<fieldset disabled={!!busy}><legend>未确认草稿（无操作号）</legend><label>合成分组<select aria-label={'批量测试分组 '+(index+1)} value={f.groupId||''} onChange={e=>tweak(r,{groupId:Number(e.target.value)})}><option value="">选择本机测试组</option>{scope.groups.map(g=><option key={g} value={g}>本机测试组 #{g}</option>)}</select></label>
        <label>固定测试场景<select aria-label={'批量测试场景 '+(index+1)} value={f.scenario} onChange={e=>tweak(r,{scenario:e.target.value as LabScenario})}>{Object.entries(scene).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
        <label>测试文字<textarea aria-label={'批量测试文字 '+(index+1)} rows={3} maxLength={8192} value={f.prompt} onChange={e=>tweak(r,{prompt:e.target.value})}/></label>

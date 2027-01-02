@@ -92,19 +92,35 @@ export async function createLabTask(scope:LabScope,q:LabIdentity,scenario:LabSce
  if(!labScenarios.includes(scenario)||!validLabPrompt(prompt)||!scope.mediaKinds.includes(mediaKind)||scope.pricingPolicy!=='no-commercial-quote')throw new LabIssue('invalid-request')
  return taskOf(await response('/tasks','POST',signal,scope,{version:1,...q,scenario,prompt,mediaKind,pricingAcknowledged:'no-commercial-quote'}),q,scope,mediaKind)
 }
+export async function loadLabHistory(scope:LabScope,signal:AbortSignal):Promise<LabTask[]>{
+ const raw=await response('/history','GET',signal,scope)
+ if(!object(raw)||!exact(raw,['version','state','kind','tasks'])||raw.state!=='ok'||raw.kind!=='synthetic-local'||!Array.isArray(raw.tasks)||raw.tasks.length>40)throw new LabIssue('invalid-response')
+ const seen=new Set<string>()
+ return raw.tasks.map(v=>{
+  if(!object(v)||!labOperation(v.operationId)||!group(v.groupId)||!scope.groups.includes(v.groupId)||seen.has(v.operationId))throw new LabIssue('invalid-response')
+  seen.add(v.operationId)
+  return taskOf({version:1,state:'ok',task:v},{operationId:v.operationId,groupId:v.groupId},scope)
+ })
+}
 export const readLabTask=async(scope:LabScope,q:LabIdentity,signal:AbortSignal)=>taskOf(await response(pathOf(q,scope),'GET',signal,scope),q,scope)
 export const cancelLabTask=async(scope:LabScope,q:LabIdentity,signal:AbortSignal)=>taskOf(await response(pathOf(q,scope,'/cancel'),'POST',signal,scope,{version:1}),q,scope)
-export async function copyLabResult(scope:LabScope,q:LabIdentity,mediaKind:LabKind,signal:AbortSignal):Promise<Work>{
+export async function loadLabResultBlob(scope:LabScope,q:LabIdentity,mediaKind:LabKind,signal:AbortSignal):Promise<Blob>{
  if(!scope.mediaKinds.includes(mediaKind))throw new LabIssue('forbidden')
  const blob=await response(pathOf(q,scope,'/result'),'GET',signal,scope,undefined,mediaKind)
  if(!(blob instanceof Blob)||signal.aborted)throw new LabIssue('invalid-response')
- const id='lab_'+q.operationId
  if(mediaKind==='image'){
-  // Verify the actual PNG decodes, then keep its exact original bytes (no canvas re-encoding).
   const url=URL.createObjectURL(blob)
   try{const img=new Image();img.src=url;await img.decode();if(img.naturalWidth!==1024||img.naturalHeight!==1024)throw new LabIssue('invalid-response')}
   finally{URL.revokeObjectURL(url)}
-  if(signal.aborted)throw new LabIssue('aborted')
+ }
+ if(signal.aborted)throw new LabIssue('aborted')
+ return blob
+}
+export async function copyLabResult(scope:LabScope,q:LabIdentity,mediaKind:LabKind,signal:AbortSignal):Promise<Work>{
+ const blob=await loadLabResultBlob(scope,q,mediaKind,signal)
+ const id='lab_'+q.operationId
+ if(mediaKind==='image'){
+  // Keep exact verified original bytes; never re-encode the PNG.
   const source=await new Promise<string>((ok,no)=>{const r=new FileReader();r.onload=()=>typeof r.result==='string'?ok(r.result):no(new LabIssue('invalid-response'));r.onerror=()=>no(new LabIssue('invalid-response'));r.readAsDataURL(blob)})
   if(!source.startsWith('data:image/png;base64,')||signal.aborted)throw new LabIssue('invalid-response')
   return {id,kind:1,prompt:'本机合成原创测试 PNG · '+q.operationId.slice(0,8)+' · 非模型作品',source,createdAt:Date.now()}
