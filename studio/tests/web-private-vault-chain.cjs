@@ -3,7 +3,8 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module')
 const {createProjectStore}=require('../web-project-store.cjs'),{createAssetStore}=require('../web-asset-store.cjs')
 const {createWebAssetRoutes}=require('../web-asset-routes.cjs'),{createWebProjectRoutes}=require('../web-project-routes.cjs')
-const {createSnapshot,restoreNew}=require('../web-vault-snapshot.cjs')
+const {createSnapshot}=require('../web-vault-snapshot.cjs')
+const {review,stageReviewed}=require('../web-vault-deletion-gate.cjs')
 const name='自有纸张笔记.txt',body='原件与工程中的副本分开。纸面上有三道折痕。',title='资产生命周期验收'
 function create(origin,dir){
  const site={environment:'b-test',region:'fixture',tenantId:'studio',issuer:'https://fixture.invalid',clientId:'fixture-web',webAssets:{registered:true},webProjects:{registered:true}}
@@ -17,7 +18,7 @@ function create(origin,dir){
  function close(){a?.close();p?.close();a=p=null}mount(source);fs.writeFileSync(path.join(dir,name),body)
  const v={dir,mutations:[],reads:[],close,routes:(req,res)=>(req.url.startsWith('/studio/api/assets')?ar:pr)(req,res),
   async beforeDelete(){const m=await createSnapshot(source,path.join(dir,'before-delete'));assert.equal(m.counts.studio_asset_v1,1);assert.equal(m.counts.studio_asset_removed_v1,0);assert.equal(m.counts.studio_project_versions_v1,1)},
-  async afterDelete(){const m=await createSnapshot(source,path.join(dir,'after-delete'));assert.deepEqual({...m.counts},{studio_asset_removed_v1:1,studio_asset_v1:0,studio_project_versions_v1:1});await restoreNew(path.join(dir,'after-delete'),restore)},
+  async afterDelete(){const m=await createSnapshot(source,path.join(dir,'after-delete'));assert.deepEqual({...m.counts},{studio_asset_removed_v1:1,studio_asset_v1:0,studio_project_versions_v1:1});const ref=path.join(dir,'deletion-cutoff');await createSnapshot(source,ref);const old=path.join(dir,'before-delete');assert.deepEqual(await review(old,ref),{knownDeletions:1,missingMarkers:1,visibleDeletedOriginals:1,matched:false});await assert.rejects(()=>stageReviewed(old,ref,path.join(dir,'must-remain-absent'),true));assert(!fs.existsSync(path.join(dir,'must-remain-absent')));await stageReviewed(path.join(dir,'after-delete'),ref,restore,true);assert(fs.existsSync(path.join(restore,'deletion-review.json')))},
   newSession(){close();generation++;mount(path.join(restore,'studio-vault.sqlite'))},
   verify(){assert.equal(a.list(binding()).used,0);assert.throws(()=>a.read(binding(),v.assetId),e=>e.status===404);assert.throws(()=>a.save(binding(),v.assetId,name,'text/plain',Buffer.from(body)),e=>e.status===409&&e.state==='removed-file')
   const archive=validateArchive(p.read(binding(),v.projectId,1));assert.equal(archive.works.length,1);assert.equal(archive.works[0].source,body);assert(archive.project.stages.some(s=>s.workIds.includes(archive.works[0].id)));assert.equal(new Set([v.workId,archive.works[0].id,v.restoredWorkId,v.assetId]).size,4,'independent originals, archive and restored local work must not reuse identifiers')}
