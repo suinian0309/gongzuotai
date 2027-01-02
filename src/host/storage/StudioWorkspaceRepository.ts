@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import {isDeepStrictEqual} from 'node:util'
 import {emptyWorkspace,normalizeWorkspace,maxWorks,type Workspace} from '../../studio/workspace'
 import {maxProjects} from '../../studio/workflows'
 import {maxBatchJobs} from '../../studio/batchQueue'
@@ -164,8 +165,7 @@ export class StudioWorkspaceRepository {
     return row.revision
   }
 
-  get():StudioWorkspaceRecord{
-    const row=this.row()
+  private readRecord(row:Row|undefined):StudioWorkspaceRecord{
     const revision=this.revision(row)
     if(!row)return {schema:STUDIO_WORKSPACE_SCHEMA,revision,updatedAt:null,workspace:emptyWorkspace()}
     if(Buffer.byteLength(row.snapshot_json,'utf8')>MAX_STUDIO_WORKSPACE_BYTES)invalid()
@@ -173,6 +173,8 @@ export class StudioWorkspaceRepository {
     try{snapshot=JSON.parse(row.snapshot_json)}catch{invalid('已保存的 Host 工作区损坏，未覆盖原数据。')}
     return {schema:STUDIO_WORKSPACE_SCHEMA,revision,updatedAt:row.updated_at,workspace:normalizeStudioWorkspace(snapshot)}
   }
+
+  get():StudioWorkspaceRecord{return this.readRecord(this.row())}
 
   save(expectedRevision:unknown,input:unknown):StudioWorkspaceRecord{
     if(typeof expectedRevision!=='number'||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||expectedRevision>=Number.MAX_SAFE_INTEGER)
@@ -182,6 +184,13 @@ export class StudioWorkspaceRepository {
     // row again in UPDATE. Two writers cannot overwrite the same revision.
     const write=this.db.transaction(()=>{
       const row=this.row(),current=this.revision(row)
+      if(row&&expectedRevision<=current){
+        // Validate the existing snapshot too: a damaged row is not repairable
+        // by autosave. An equivalent state is a read, not a newer revision.
+        const saved=this.readRecord(row)
+        const comparable=(value:Workspace)=>({...value,batchQueue:value.batchQueue??[]})
+        if(isDeepStrictEqual(comparable(saved.workspace),comparable(workspace)))return saved
+      }
       if(current!==expectedRevision)throw new StudioWorkspaceConflictError(current)
       const revision=current+1,updatedAt=new Date().toISOString()
       if(row){

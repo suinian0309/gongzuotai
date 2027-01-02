@@ -48,3 +48,25 @@ it('does not overwrite an unsupported stored schema',()=>{
  expect(()=>repo.save(1,emptyWorkspace())).toThrow(StudioWorkspaceValidationError)
  expect(db.prepare('SELECT schema_version FROM studio_workspace_snapshot').get()).toEqual({schema_version:2})
 })
+it('does not advance an existing revision for a content-identical save',()=>{
+ const a=new StudioWorkspaceRepository(db),b=new StudioWorkspaceRepository(db)
+ const saved=a.save(0,{...emptyWorkspace(),works:[{id:'draft',kind:3,prompt:'正文',createdAt:1,source:'同一文稿'}]})
+ const unchanged={logs:[],projects:[],task:null,works:[{source:'同一文稿',createdAt:1,prompt:'正文',kind:3 as const,id:'draft'}],batchQueue:[]}
+ expect(b.save(saved.revision,unchanged)).toEqual(saved)
+ // A stale but identical save has no mutation to conflict with; future
+ // revisions and stale, differing writes cannot bypass CAS.
+ expect(a.save(0,unchanged)).toEqual(saved)
+ expect(()=>a.save(2,unchanged)).toThrow(StudioWorkspaceConflictError)
+ expect(()=>a.save(0,{...unchanged,works:[]})).toThrow(StudioWorkspaceConflictError)
+ expect(a.get()).toEqual(saved)
+ const changed=a.save(saved.revision,{...unchanged,works:[]})
+ expect(changed.revision).toBe(2)
+ expect(()=>b.save(saved.revision,unchanged)).toThrow(StudioWorkspaceConflictError)
+})
+it('does not replace malformed current content even when the caller has the current revision',()=>{
+ const repo=new StudioWorkspaceRepository(db)
+ repo.save(0,emptyWorkspace())
+ db.prepare('UPDATE studio_workspace_snapshot SET snapshot_json=?').run('corrupt fixture')
+ expect(()=>repo.save(1,emptyWorkspace())).toThrow(StudioWorkspaceValidationError)
+ expect(db.prepare('SELECT snapshot_json FROM studio_workspace_snapshot').get()).toEqual({snapshot_json:'corrupt fixture'})
+})

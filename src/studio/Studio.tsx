@@ -104,6 +104,15 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const deviceOnly=useRef(false)
   const [deviceApproved,approveDevice]=useState(false)
   const hostRevision=useRef(0),hostBlocked=useRef(false),hostWriting=useRef<Promise<void>>(Promise.resolve())
+  const hostSavedSnapshot=useRef<string|undefined>(undefined)
+  // Host normalizes objects; a missing queue is equivalent to an empty queue.
+  // A string baseline is independent of edits to nested document objects.
+  const workspaceSnapshotKey=(value:Workspace)=>{
+    const normalized=normalizeWorkspace(value)
+    return JSON.stringify({...normalized,batchQueue:normalized.batchQueue??[]},
+      (_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+        ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+  }
   const live=useRef({works,projects,logs,task});live.current={works,projects,logs,task}
   const locked=useRef(false)
   useEffect(()=>{
@@ -115,7 +124,10 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         if(host.schema!==1||!Number.isSafeInteger(host.revision)||host.revision<0)throw Error('Host工作区版本无效')
         hostRevision.current=host.revision
         // First use copies the original browser project into an empty Host only. It never overwrites a nonempty Host.
-        return host.revision===0?await loadWorkspace():normalizeWorkspace(host.workspace)
+        if(host.revision===0)return await loadWorkspace()
+        const saved=normalizeWorkspace(host.workspace)
+        hostSavedSnapshot.current=workspaceSnapshotKey(saved)
+        return saved
       }catch(error){
         if(!alive)throw error
         if(error instanceof Error&&'code' in error&&error.code==='STUDIO_DEVICE_ONLY'&&'status' in error&&error.status===501){
@@ -142,9 +154,17 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     const operation=hostWriting.current.catch(()=>{}).then(async()=>{
       if(hostBlocked.current){await saveWorkspace(snapshot,'host-recovery');throw Error('Host工作区未就绪')}
       try{
-        const record=await workspaceHost.save(hostRevision.current,snapshot)
-        if(record.schema!==1||record.revision!==hostRevision.current+1)throw Error('Host工作区版本冲突')
+        const key=workspaceSnapshotKey(snapshot)
+        if(key===hostSavedSnapshot.current)return
+        const revision=hostRevision.current
+        const record=await workspaceHost.save(revision,snapshot)
+        // An idempotent save may return this or a later *matching* revision.
+        // No newer revision can be adopted for a different document.
+        if(record.schema!==1||!Number.isSafeInteger(record.revision)||record.revision<revision||
+          (record.revision!==revision+1&&(!record.workspace||workspaceSnapshotKey(record.workspace)!==key)))
+          throw Error('Host工作区版本冲突')
         hostRevision.current=record.revision
+        hostSavedSnapshot.current=key
       }catch(e){
         hostBlocked.current=true
         // A separate recovery record preserves the old IndexedDB workspace and prevents silent overwrite after a conflict.

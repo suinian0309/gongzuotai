@@ -24,6 +24,9 @@ async function run(){
     assert.equal(writes.filter(x=>x.status==='fulfilled').length,1)
     assert.match(writes.find(x=>x.status==='rejected').reason.message,/另一客户端/)
     const committed=await a.request('get');assert.equal(committed.revision,1)
+    const identical=await Promise.all([a.request('save',1,{...committed.workspace,batchQueue:[]}),b.request('save',0,committed.workspace)])
+    assert.deepEqual(identical,[committed,committed])
+    await assert.rejects(b.request('save',2,committed.workspace),/另一客户端/)
     await assert.rejects(a.request('save',1,{...committed.workspace,credential:'synthetic-placeholder'}),/凭证/)
     await assert.rejects(a.request('save',1,{...committed.workspace,projects:[{id:'incomplete'}]}))
     assert.deepEqual(await b.request('get'),committed)
@@ -32,15 +35,16 @@ async function run(){
     assert.equal((await inFlight).revision,2);await draining;await b.close()
     assert.equal((await open().request('get')).workspace.works[0].source,'关闭应用时的草稿')
     const broken=join(scratch,'corrupt')
-    const c=open(broken);await c.request('save',0,draft('损坏前'));await c.close()
+    const c=open(broken);await c.request('save',0,draft('损坏前'))
     const path=join(broken,'workspace.sqlite3')
     const db=new DatabaseSync(path)
     db.prepare('UPDATE studio_workspace_snapshot SET snapshot_json=?').run('broken fixture');db.close()
+    await assert.rejects(c.request('save',1,draft('已有连接也不得覆盖')),/损坏/);await c.close()
     const bad=open(broken)
     await assert.rejects(bad.request('get'),/损坏/);await assert.rejects(bad.request('save',1,draft('不得覆盖')),/损坏/);await bad.close()
     const saved=new DatabaseSync(path);try{assert.equal(saved.prepare('SELECT revision,snapshot_json FROM studio_workspace_snapshot').get().snapshot_json,'broken fixture')}
     finally{saved.close()}
-    console.log('PASS origin + main-frame isolation, double writer CAS, schema/secrets rejection, separate profiles, quit drain, corruption preservation')
+    console.log('PASS origin + main-frame isolation, double writer CAS + idempotency, schema/secrets rejection, separate profiles, quit drain, corruption preservation')
   }finally{
     await Promise.allSettled([...handles].map(close=>close()))
     fs.rmSync(scratch,{recursive:true,force:true,maxRetries:5,retryDelay:100})

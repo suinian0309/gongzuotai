@@ -8,11 +8,11 @@
 
 ## 技术与复验
 
-数据库位于 Electron 专用 userData 下的 studio-workspace/workspace.sqlite3。数据库路径由主进程选择，不接受页面传入的路径。沙箱页面只获得读取和按版本保存两项能力；主进程逐次验证本窗口、主 frame 与已打包页面。SQLite 在独立 worker 内运行；保存使用 DSH 相同的有界 schema 和事务 CAS，不做静默覆盖/重试。WAL 与同步提交保护已确认的事务；尚未从界面发至主进程的编辑动作不属于已保存数据。
+数据库位于 Electron 专用 userData 下的 studio-workspace/workspace.sqlite3。数据库路径由主进程选择，不接受页面传入的路径。沙箱页面只获得读取和按版本保存两项能力；主进程逐次验证本窗口、主 frame 与已打包页面。SQLite 在独立 worker 内运行；保存使用 DSH 相同的有界 schema 和事务 CAS，相同内容保存不推进版本或更新时间，仅打开已有项目也不抢写；不同内容必须以实际版本为前提，不做静默覆盖/重试。WAL 与同步提交保护已确认的事务；尚未从界面发至主进程的编辑动作不属于已保存数据。
 
 开发测试需要带有 node:sqlite 的 Electron 运行时、Web 构建和已组装的 resources/app。所有用例仅使用临时的合成用户目录：
 
     node studio/tests/windows-sqlite-boundaries.cjs <resources/app>
     node studio/tests/windows-sqlite-smoke.cjs <stock-electron-exe> <resources/app>
 
-第一项覆盖双写冲突、非主窗口来源拒绝、配置字段拒绝、用户目录隔离、关闭时排空以及损坏数据保护；第二项从无 Host 的旧界面写入 IndexedDB，使用正式主进程/预加载/页面迁移并保存新作品，再通过独立进程重新打开作品。测试期间拦截外部请求，不测试真实账号、服务器或计费。
+第一项覆盖双写冲突、非主窗口来源拒绝、配置字段拒绝、用户目录隔离、关闭时排空以及损坏数据保护；第二项从无 Host 的旧界面写入 IndexedDB，使用正式主进程/预加载/页面迁移并保存新作品，再通过独立进程重新打开作品，核对版本及更新时间不变；同时打开两个进程，验证双方只读不改版本，甲保存后乙以旧版本提交不同内容时显示冲突且不覆盖甲。测试期间拦截外部请求，不测试真实账号、服务器或计费。
