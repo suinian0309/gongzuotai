@@ -10,7 +10,7 @@ export function WebTaskReceipts({onCanvasTask}:{onCanvasTask?:(value:CanvasTaskH
  return()=>{id.current++;current.current?.abort();window.removeEventListener('pagehide',hide);window.removeEventListener('offline',hide);document.removeEventListener('visibilitychange',vis)}},[])
  useEffect(()=>{if(!groups)return;const t=setTimeout(()=>clear('目录已过期；请重新读取。'),300000);return()=>clearTimeout(t)},[groups])
  async function load(){clear();const n=id.current,c=new AbortController();current.current=c;busy(true);const r=await loadWebCatalogGroups(c.signal);if(id.current!==n||c.signal.aborted)return;busy(false)
- if(r.status==='ready'){until.current=Date.now()+300000;setGroups(r.data);setEnv(r.environment);say(r.data.mediaTasks?'可选择原创建分组，只查已有操作。':'当前站点或会话没有已登记的任务回执权限。')}else say(r.status==='expired'||r.status==='signed-out'?'本站会话未登录或已失效。':'未能读取授权目录，本机记录不是站点账单。')}
+ if(r.status==='ready'){until.current=Date.now()+300000;setGroups(r.data);setEnv(r.environment);say(r.data.mediaTasks?'可选择原创建分组，只查已有操作。':'当前目录授权并不包含 Web 原任务回执；桌面或普通 API Key 的历史任务不能从这里读取。')}else say(r.status==='expired'||r.status==='signed-out'?'本站会话未登录或已失效。':'未能读取授权目录，本机记录不是站点账单。')}
  const query:TaskReceiptQuery=async q=>{observation.current=undefined;if(!groups?.mediaTasks||group!==q.groupId||!groups.groups.some(g=>g.groupId===group))throw Error('HTTP 403')
  const n=++id.current;current.current?.abort();const c=new AbortController();current.current=c
  const r=await loadWebTaskReceipt(group,q.operationId,c.signal);if(id.current!==n||c.signal.aborted)throw Error('stale')
@@ -25,8 +25,9 @@ export function WebTaskReceipts({onCanvasTask}:{onCanvasTask?:(value:CanvasTaskH
   try{onCanvasTask(makeAccountTaskHandoff(original.receipt,g,original.environment,original.observedAt,until.current))}
   catch(e){say(e instanceof Error?e.message:'无法形成只读核对卡。')}
  }
- return <section className="kw-panel" aria-label="本站已有任务"><h2>已有视频任务 · 账务核对</h2><p>使用原创建时的分组和操作号查询站点账务记录。不会读取提示词、访问供应商、生成任务或扣费。</p>
+ return <section className="kw-panel" aria-label="本站已有任务"><h2>已有视频任务 · 账务核对</h2><p>使用原创建时的分组和操作号查询站点账务记录。仅限本站已独立登记的同一 Web 原创建授权；账户或模型目录只读权限、桌面和普通 API Key 不适用。不会读取提示词、访问供应商、生成任务或扣费。</p>
  <button onClick={load} disabled={loading}>{loading?'读取中…':'读取可查回执的分组'}</button>{groups&&<button onClick={()=>clear()}>隐藏任务回执</button>}
+ {groups?.mediaTasks&&env==='b-test'&&<p>测试环境的本地账务快照仅供核对，不代表正式账户已扣费或真实模型消费。</p>}
  {groups?.mediaTasks&&<label>原创建分组<select aria-label="回执原创建分组" value={group||''} onChange={e=>{id.current++;observation.current=undefined;current.current?.abort();setGroup(Number(e.target.value));advance(n=>n+1);say('')}}><option value="">选择原组</option>{groups.groups.map(g=><option key={g.groupId} value={g.groupId}>{g.name}</option>)}</select></label>}
  <p role="status">{note}</p><TaskReceiptPanel key={generation} groupId={group} ready={!!groups?.mediaTasks} directoryLoaded={!!groups} query={query} onCanvasReview={onCanvasTask?handoff:undefined}/></section>
 }
