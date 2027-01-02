@@ -14,6 +14,8 @@ import type {Work} from '../workspace'
 import type {WorkTarget} from './webWorkAssets'
 import {WebCanvasTemplateLibrary} from './WebCanvasTemplateLibrary'
 import {WebCanvasAccountVault} from './WebCanvasAccountVault'
+import {WebCanvasPrivateReferences} from './WebCanvasPrivateReferences'
+import {privatePlaceholderTitle,privatePlaceholderText,type PrivateCanvasView} from './webCanvasPrivateReference'
 import {WebCanvasTaskReviewPanel} from './WebCanvasTaskReviewPanel'
 import {appendTaskReviewGraph,type CanvasTaskHandoff} from './webCanvasTaskHandoff'
 import {applyCanvasTemplate,canvasFromTemplate,type CanvasTemplate} from './WebCanvasTemplates'
@@ -23,15 +25,19 @@ import './WebCanvasDesk.css'
 type Info={kind:'text'|'image';title:string;text:string;image?:string;action?:LocalAction}
 type DraftNode=Node<Info,'studioDraft'>
 type Props={onUsePrompt?:(text:string)=>void;draftPrompt?:string;taskHandoff?:CanvasTaskHandoff;onDismissTaskHandoff?:()=>void;outputProjects?:StudioProject[];onSaveRunWork?:(work:Work,target:WorkTarget)=>Promise<void>;onOpenRunProject?:(id:string)=>boolean}
-const CanvasEditing=createContext<{update:(id:string,patch:Partial<Info>)=>void;disabled:boolean;beginResize:()=>void;usePrompt?:Props['onUsePrompt']}>({update:()=>{},disabled:false,beginResize:()=>{}})
+const CanvasEditing=createContext<{update:(id:string,patch:Partial<Info>)=>void;disabled:boolean;beginResize:()=>void;usePrompt?:Props['onUsePrompt'];privateViews:Record<string,PrivateCanvasView>}>({update:()=>{},disabled:false,beginResize:()=>{},privateViews:{}})
 function CanvasCard({id,data,selected}:NodeProps<DraftNode>){
- const actions=useContext(CanvasEditing)
+ const actions=useContext(CanvasEditing),privateView=actions.privateViews[id]
  return <div className="ks-canvas-node">
   <NodeResizer color="#547cb7" isVisible={selected&&!actions.disabled} minWidth={160} minHeight={120} maxWidth={900} maxHeight={900} onResizeStart={actions.beginResize}/>
   <Handle type="target" position={Position.Left} aria-label="连接输入"/>
   <header className="ks-canvas-node-handle"><b>{data.kind==='image'?'图像素材':'文字节点'}</b><small>草稿</small></header>
   <label className="nodrag">运行方式<select aria-label="节点运行方式" value={data.action??'gather'} disabled={actions.disabled} onChange={e=>actions.update(id,{action:e.target.value as LocalAction})}><option value="gather">汇集文稿</option><option value="outline">整理要点</option><option value="model">模型步骤（待授权）</option></select></label>
   <input className="nodrag" value={data.title} maxLength={120} aria-label="节点标题" onChange={e=>actions.update(id,{title:e.target.value})} disabled={actions.disabled}/>
+  {data.kind==='text'&&(privateView||data.title===privatePlaceholderTitle)&&<div className="ks-canvas-private-view nodrag" aria-label="节点私有图片临时引用">
+   <small>{privateView?.state==='linked'?'私有图片仅本机会话引用':'私有图片引用未绑定或已缺失，需重新选择'}</small>
+   {privateView?.previewUrl&&<img src={privateView.previewUrl} alt="当前授权私有图片临时预览" draggable={false}/>}
+  </div>}
   {data.kind==='image'&&data.image&&<img className="nodrag" src={data.image} alt={data.title||'本机图像'} draggable={false}/>}
   <textarea className="nodrag nowheel" value={data.text} maxLength={32768} aria-label={data.kind==='image'?'素材说明':'节点文稿'} placeholder={data.kind==='image'?'描述素材…':'输入你的创意、脚本或提示词…'} onChange={e=>actions.update(id,{text:e.target.value})} disabled={actions.disabled}/>
   {actions.usePrompt&&data.kind==='text'&&<button type="button" className="nodrag" disabled={actions.disabled||!data.text.trim()} onClick={()=>actions.usePrompt?.(data.text)}>带入创作</button>}
@@ -50,6 +56,7 @@ function EdgeGuide({g}:{g:AlignmentGuide}){
 }
 export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTaskHandoff,outputProjects,onSaveRunWork,onOpenRunProject}:Props){
  const [title,setTitle]=useState('未命名画布'),[nodes,setNodes]=useState<DraftNode[]>([]),[edges,setEdges]=useState<Edge[]>([])
+ const [privateViews,setPrivateViews]=useState<Record<string,PrivateCanvasView>>({})
  const [viewport,setViewport]=useState<CanvasViewport>({x:0,y:0,zoom:1}),[mount,setMount]=useState(0),[dirty,setDirty]=useState(false)
  const [versions,setVersions]=useState<CanvasVersion[]>([]),[ready,setReady]=useState(false),[storageReady,setStorageReady]=useState(false)
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(false),[pending,setPending]=useState<{name:string;doc:CanvasDraft}|null>(null)
@@ -129,7 +136,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
  }
  function report(msg:string,bad=false){setNotice(msg);setError(bad)}
  function restore(doc:CanvasDraft,isDirty=false){
-  setTitle(doc.title);setNodes(doc.nodes.map(rfNode));setEdges(doc.edges.map(rfEdge));setViewport(doc.viewport);setFrom('');setTo('');setGuides([]);drag.current=null;setMount(k=>k+1);setDirty(isDirty)
+  setPrivateViews({});setTitle(doc.title);setNodes(doc.nodes.map(rfNode));setEdges(doc.edges.map(rfEdge));setViewport(doc.viewport);setFrom('');setTo('');setGuides([]);drag.current=null;setMount(k=>k+1);setDirty(isDirty)
  }
  useEffect(()=>{let mounted=true
   readCanvasVersions().then(list=>{if(mounted){setVersions(list);setStorageReady(true);if(list[0]){restore(list[0].document);report('已打开最近保存的本机版本')}}}).catch(()=>{if(mounted)report('浏览器本机存储不可用；仍可创作并导出画布包。',true)}).finally(()=>{if(mounted)setReady(true)})
@@ -137,7 +144,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
  },[])
  async function run(fn:()=>Promise<void>){if(lock.current||!ready)return;lock.current=true;setBusy(true);try{await fn()}catch(e){report(e instanceof Error?e.message:'操作失败',true)}finally{lock.current=false;setBusy(false)}}
  const update=useCallback((id:string,patch:Partial<Info>)=>{record(undefined,'node:'+id+':'+Object.keys(patch).join(','));setNodes(old=>old.map(n=>n.id===id?{...n,data:{...n.data,...patch}}:n));setDirty(true)},[record])
- const editing=useMemo(()=>({update,disabled,beginResize:()=>record(),usePrompt:onUsePrompt}),[update,disabled,onUsePrompt,record])
+ const editing=useMemo(()=>({update,disabled,beginResize:()=>record(),usePrompt:onUsePrompt,privateViews}),[update,disabled,onUsePrompt,record,privateViews])
  const onNodesChange=useCallback((changes:NodeChange<DraftNode>[])=>{
   setNodes(old=>applyNodeChanges(changes,old))
   const removed=changes.flatMap(c=>c.type==='remove'?[c.id]:[])
@@ -150,6 +157,13 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
   const idx=nodes.length,id=canvasId(),n:CanvasDraftNode={id,kind,title:name||(kind==='text'?'新文字节点':'本机图像'),text,position:{x:48+(idx%3)*340,y:48+Math.floor(idx/3)*300},width,height,...(image?{image}:{})}
   serializeCanvas({...current,nodes:[...current.nodes,n]})
   record();setNodes(old=>[...old.map(item=>({...item,selected:false})),{...rfNode(n),selected:true}]);setDirty(true)
+ }
+ function createPrivatePlaceholder(){
+  if(!ready||lock.current)throw Error('画布正在处理操作，请稍后再绑定。')
+  const d=currentRef.current;if(d.nodes.length>=canvasNodeLimit)throw Error('当前画布容量已满。')
+  const id=canvasId(),n:CanvasDraftNode={id,kind:'text',title:privatePlaceholderTitle,text:privatePlaceholderText,position:{x:45,y:Math.max(0,...d.nodes.map(n=>n.position.y+n.height))+90},width:320,height:315}
+  serializeCanvas({...d,nodes:[...d.nodes,n]})
+  record();setNodes(old=>[...old.map(item=>({...item,selected:false})),{...rfNode(n),selected:true}]);setDirty(true);return id
  }
  async function addImage(file?:File){
   if(!file)return
@@ -229,6 +243,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
    <button type="button" disabled={disabled||!from||!to} onClick={()=>connect({source:from,target:to})}>连接节点</button>
    <span>{nodes.length} 个节点 · {edges.length} 条连接 · {Math.round(viewport.zoom*100)}% · {dirty?'未保存':'无未保存编辑'}</span>
   </div>
+  <WebCanvasPrivateReferences key={'private-'+mount} nodes={current.nodes} disabled={disabled} onNewPlaceholder={createPrivatePlaceholder} onFocus={focusNode} onViews={setPrivateViews}/>
   <div className="ks-canvas-viewport">
    <CanvasEditing.Provider value={editing}><ReactFlow<DraftNode,Edge> key={mount} nodes={displayNodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect}
     onNodeDragStart={startDrag} onNodeDrag={movingDrag} onNodeDragStop={stopDrag} defaultViewport={viewport} minZoom={.15} maxZoom={3} nodesDraggable={!disabled} nodesConnectable={!disabled} deleteKeyCode={null}
@@ -238,7 +253,7 @@ export function WebCanvasDesk({onUsePrompt,draftPrompt,taskHandoff,onDismissTask
    </ReactFlow></CanvasEditing.Provider>
    {!nodes.length&&<div className="ks-canvas-empty">添加文字或图像节点，开始编排你的创作流程。</div>}
   </div>
-  <WebCanvasAccountVault document={current} disabled={disabled} onRestore={restoreAccountCanvas}/>
+  <WebCanvasAccountVault document={current} disabled={disabled} privateLinkActive={Object.keys(privateViews).length>0} onRestore={restoreAccountCanvas}/>
   <WebCanvasTemplateLibrary document={current} selectedIds={nodes.filter(n=>n.selected).map(n=>n.id)} disabled={disabled} onApply={applyLocalTemplate}/>
   <WebCanvasRunner document={current} disabled={disabled} onUsePrompt={onUsePrompt} projects={outputProjects} onSaveRunWork={onSaveRunWork} onOpenRunProject={onOpenRunProject}/>
   <div className="ks-canvas-prompt"><h3>工作流提示词草稿</h3><p>按连接关系整理选中的节点（未选则整理全图），包含文字与依赖关系，不附图片内容、不自动提交。你可以修改后带回创作台。</p><button type="button" disabled={disabled||!nodes.length} onClick={prepareGraphPrompt}>整理工作流提示词</button><textarea aria-label="可编辑工作流提示词" value={graphPrompt} maxLength={32768} rows={5} onChange={e=>setGraphPrompt(e.target.value)} placeholder="先整理画布内容，也可以自行输入…" disabled={disabled}/><button type="button" disabled={disabled||!graphPrompt.trim()||!onUsePrompt} onClick={()=>onUsePrompt?.(graphPrompt)}>将提示词带回创作台</button></div>

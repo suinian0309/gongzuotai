@@ -7,7 +7,7 @@ import type {ProjectArchive} from '../ProjectTransfer'
 type Base={id:string;revision:number;createdAt:number;title:string}
 type Prepared={archive:ProjectArchive;raw:string;base:number;includeText:boolean;destination:string}
 type Loaded={head:ProjectHead;archive:ProjectArchive}
-export function WebCanvasAccountVault({document:canvas,disabled,onRestore}:{document:CanvasDraft;disabled:boolean;onRestore:(copy:CanvasDraft)=>Promise<boolean>}){
+export function WebCanvasAccountVault({document:canvas,disabled,privateLinkActive=false,onRestore}:{document:CanvasDraft;disabled:boolean;privateLinkActive?:boolean;onRestore:(copy:CanvasDraft)=>Promise<boolean>}){
  const [dir,setDir]=useState<ProjectDirectory>(),[remote,setRemote]=useState(''),[versions,setVersions]=useState<ProjectHead[]>([]),[revision,setRevision]=useState(0)
  const [loaded,setLoaded]=useState<Loaded>(),[base,setBase]=useState<Base>(),[prepared,setPrepared]=useState<Prepared>(),[includeText,setIncludeText]=useState(false)
  const [busy,setBusy]=useState(false),[note,setNote]=useState(''),[error,setError]=useState(false)
@@ -30,7 +30,9 @@ export function WebCanvasAccountVault({document:canvas,disabled,onRestore}:{docu
  function read(){
   hide();void action(async(s,ok)=>{const d=await projectDirectory(s,'canvas');if(ok()){setDir(d);report(d.projects.length?'已读取当前账户的纯文字画布目录。正文尚未下载。':'当前账户尚未保存画布工程。')}})
  }
+ useEffect(()=>{if(privateLinkActive)setPrepared(undefined)},[privateLinkActive])
  function preflight(update:boolean){
+  if(privateLinkActive){setPrepared(undefined);report('当前画布有临时私有图片引用或缺失标记。账户画布 v1 只支持纯文字，先解除临时引用；不会上传图片、编号或偷偷忽略引用。',true);return}
   if(!dir?.canWrite||busy||disabled||update&&!base)return
   setPrepared(undefined)
   try{
@@ -42,7 +44,7 @@ export function WebCanvasAccountVault({document:canvas,disabled,onRestore}:{docu
   }catch(e){report(e instanceof Error?e.message:'账户画布预检失败。',true)}
  }
  function save(){
-  const d=dir,p=prepared;if(!d?.canWrite||!p||disabled)return
+  const d=dir,p=prepared;if(!d?.canWrite||!p||disabled||privateLinkActive)return
   void action(async(s,ok)=>{
    const h=await writeSnapshot(d,p.archive.project.id,p.base,p.raw,s)
    if(!ok())return
@@ -87,6 +89,7 @@ export function WebCanvasAccountVault({document:canvas,disabled,onRestore}:{docu
  return <section className="ks-canvas-template-library ks-canvas-account" aria-label="我的账户画布工程"><h3>我的账户画布工程</h3>
  <p>主动保存纯文字画布结构和经你确认的普通文稿。含本机图片或待授权模型步骤的画布一律不能上传；任务、授权、输出和运行档案不进入工程。并不是自动同步，也未接通真实账户前不得使用。</p>
  <div className="ks-canvas-actions"><button type="button" disabled={busy||disabled} onClick={read}>{dir?'重新读取账户画布':'读取我的账户画布'}</button>{dir&&<button type="button" onClick={hide}>隐藏账户画布</button>}</div>
+ {privateLinkActive&&<p role="status">当前临时私有图片引用不支持账户同步，纯文字账户画布预检暂停。</p>}
  {dir&&<>
  <fieldset disabled={busy||disabled||!dir.canWrite}><legend>保存当前画布为账户版本</legend>{!dir.canWrite&&<p>当前账户只有读取权限。</p>}
  <label className="ks-template-check"><input type="checkbox" checked={includeText} onChange={e=>{setIncludeText(e.target.checked);setPrepared(undefined)}}/>同时上传普通节点的明文文稿（默认仅标题和结构）</label>
