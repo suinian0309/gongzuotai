@@ -7,6 +7,7 @@ const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const exact=(v,keys)=>plain(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k))
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const group=v=>Number.isSafeInteger(v)&&v>0
+const kindList=v=>Array.isArray(v)&&v.length>0&&v.length<=2&&v.every(k=>k==='image'||k==='video')&&new Set(v).size===v.length
 const stable=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v)
 const fail=(n,s)=>{throw new LabError(n,s)}
 function body(req,signal){return new Promise((ok,no)=>{
@@ -28,8 +29,8 @@ function routeOf(raw){
 function createMediaLabRoutes({origin,sites=[],adapter,store,timeoutMs=10000}={}){
  const base=canonicalOrigin(origin,true)
  if(!base||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000)throw Error('Invalid media lab origin/timeout')
- const allow=sites.filter(s=>s.webMediaLab?.registered===true&&s.webMediaLab?.synthetic===true).map(site=>{const v=siteOf(site);if(v.environment!=='b-test')throw Error('Media lab is b-test only');return v})
- if((adapter||store)&&(!adapter||!store||base.protocol!=='http:'||base.hostname!=='127.0.0.1'||!base.port||!allow.length||!['resolveSession','isSessionCurrent','authorizeMediaLab'].every(k=>typeof adapter[k]==='function')))throw Error('Media lab requires explicit registered loopback b-test, store and synthetic grant')
+ const allow=sites.filter(s=>s.webMediaLab?.registered===true&&s.webMediaLab?.synthetic===true).map(site=>{const v=siteOf(site),mediaKinds=site.webMediaLab.mediaKinds??['video'];if(v.environment!=='b-test'||!kindList(mediaKinds))throw Error('Media lab is b-test only with explicit media capabilities');return {...v,mediaKinds:[...mediaKinds].sort()}})
+ if((adapter||store)&&(!adapter||!store||base.protocol!=='http:'||base.hostname!=='127.0.0.1'||!base.port||!allow.length||typeof store.kinds!=='function'||!['resolveSession','isSessionCurrent','authorizeMediaLab'].every(k=>typeof adapter[k]==='function')))throw Error('Media lab requires explicit registered loopback b-test, store and synthetic grant')
  if(allow.some((s,i)=>allow.some((t,j)=>j<i&&sameSite(s,t))))throw Error('Duplicate media lab registration')
  const contexts=new Map()
  const key=(b,g)=>JSON.stringify([b,g])
@@ -58,14 +59,18 @@ function createMediaLabRoutes({origin,sites=[],adapter,store,timeoutMs=10000}={}
    if(r?.state==='unavailable')return answer(501,'unavailable')
    if(r?.state!=='authenticated')return answer(403,'forbidden')
    const b=bindingOf(r.binding)
-   if(b.environment!=='b-test'||!allow.some(s=>sameSite(s,b)))return answer(403,'forbidden')
+   const registration=allow.find(s=>sameSite(s,b))
+   if(b.environment!=='b-test'||!registration)return answer(403,'forbidden')
    Object.freeze(b.scopes);Object.freeze(b.allowedGroupIds);Object.freeze(b)
    const live=async()=>{if(b.expiresAt<=Date.now())fail(401,'expired');if(await call(()=>adapter.isSessionCurrent(b,{signal}))!==true)fail(401,'signed-out');if(b.expiresAt<=Date.now()||signal.aborted)fail(401,'expired')}
    const grant=async()=>{await live();const g=await call(()=>adapter.authorizeMediaLab(b,{signal}))
     if(!g||g.synthetic!==true||!sameBinding(b,bindingOf(g.binding))||!stable(g.bindingRef)||!Array.isArray(g.groupIds)||!g.groupIds.length||g.groupIds.length>8||g.groupIds.some(id=>!group(id)||!b.allowedGroupIds.includes(id))||new Set(g.groupIds).size!==g.groupIds.length)fail(403,'forbidden')
-    await live();return {bindingRef:g.bindingRef,groupIds:[...g.groupIds].sort((a,b)=>a-b)}}
+    const grantedKinds=g.mediaKinds??['video'];if(!kindList(grantedKinds))fail(403,'forbidden')
+    const mediaKinds=grantedKinds.filter(k=>registration.mediaKinds.includes(k)&&store.kinds().includes(k)).sort()
+    if(!mediaKinds.length)fail(403,'forbidden')
+    await live();return {bindingRef:g.bindingRef,groupIds:[...g.groupIds].sort((a,b)=>a-b),mediaKinds}}
    const g=await grant()
-   if(q.kind==='status'){const c=issue(b,g);return answer(200,'ready',{kind:'synthetic-local',context:c.id,expiresAt:c.until,groups:g.groupIds})}
+   if(q.kind==='status'){const c=issue(b,g);return answer(200,'ready',{kind:'synthetic-local',context:c.id,expiresAt:c.until,groups:g.groupIds,mediaKinds:g.mediaKinds,pricingPolicy:'no-commercial-quote'})}
    const context=req.headers['x-studio-lab-context'],entry=typeof context==='string'&&uuid(context)&&contexts.get(context)
    if(!entry||entry.key!==key(b,g)||entry.until<=Date.now())return answer(409,'context-changed')
    let raw
@@ -74,15 +79,16 @@ function createMediaLabRoutes({origin,sites=[],adapter,store,timeoutMs=10000}={}
    if(key(b,again)!==entry.key||entry.until<=Date.now())return answer(409,'context-changed')
    const o=owner(b,g)
    if(q.kind==='create'){
-    if(!exact(raw,['version','operationId','groupId','scenario','prompt'])||raw.version!==1||!uuid(raw.operationId)||!g.groupIds.includes(raw.groupId)||!['success','failure','unknown'].includes(raw.scenario)||typeof raw.prompt!=='string'||!raw.prompt.trim()||Buffer.byteLength(raw.prompt,'utf8')>8192||/@素材\d|https?:\/\/|data:(?:image|audio|video)\/|blob:/i.test(raw.prompt))return answer(400,'invalid-request')
+    if(!exact(raw,['version','operationId','groupId','scenario','prompt','mediaKind','pricingAcknowledged'])||raw.version!==1||!uuid(raw.operationId)||!g.groupIds.includes(raw.groupId)||!['image','video'].includes(raw.mediaKind)||raw.pricingAcknowledged!=='no-commercial-quote'||!['success','failure','unknown'].includes(raw.scenario)||typeof raw.prompt!=='string'||!raw.prompt.trim()||Buffer.byteLength(raw.prompt,'utf8')>8192||/@素材\d|https?:\/\/|data:(?:image|audio|video)\/|blob:/i.test(raw.prompt))return answer(400,'invalid-request')
+    if(!g.mediaKinds.includes(raw.mediaKind))return answer(403,'forbidden')
     // Synthetic prompt is checked then discarded. It does not drive the fixed fixture.
     return answer(201,'ok',{task:store.create(o,raw)})
    }
    if(!g.groupIds.includes(q.groupId))return answer(403,'forbidden')
-   if(q.kind==='cancel'){if(!exact(raw,['version'])||raw.version!==1)return answer(400,'invalid-request');return answer(200,'ok',{task:store.cancel(o,q.op,q.groupId)})}
-   if(q.kind==='read')return answer(200,'ok',{task:store.get(o,q.op,q.groupId)})
-   const artifact=store.result(o,q.op,q.groupId)
-   res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Type','video/mp4');res.setHeader('Content-Length',artifact.bytes.length);res.setHeader('X-Studio-Lab-Sha256',artifact.sha);res.end(artifact.bytes)
+   if(q.kind==='cancel'){if(!exact(raw,['version'])||raw.version!==1)return answer(400,'invalid-request');return answer(200,'ok',{task:store.cancel(o,q.op,q.groupId,g.mediaKinds)})}
+   if(q.kind==='read')return answer(200,'ok',{task:store.get(o,q.op,q.groupId,g.mediaKinds)})
+   const artifact=store.result(o,q.op,q.groupId,g.mediaKinds)
+   res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Type',artifact.mime);res.setHeader('Content-Length',artifact.bytes.length);res.setHeader('X-Studio-Lab-Sha256',artifact.sha);res.end(artifact.bytes)
   }catch(e){if(e instanceof LabError)return answer(e.status,e.state);return answer(signal.aborted?503:502,'service-error')}
   finally{clearTimeout(timer);req.off('aborted',close);res.off('close',close)}
  }

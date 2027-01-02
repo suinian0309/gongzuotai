@@ -12,7 +12,7 @@ async function setup(registered=true){
  init()
  const req=(suffix,ctx,body,requestOrigin=origin)=>fetch(origin+'/studio/api/media-lab'+suffix,{method:body?'POST':'GET',headers:{...(ctx?{'X-Studio-Lab-Context':ctx}:{}),...(body?{'Content-Type':'application/json',Origin:requestOrigin}:{})},...(body?{body:JSON.stringify(body)}:{})})
  const open=async()=>{const r=await req('/status');assert.equal(r.status,200);return (await r.json()).context}
- const send=(ctx,op,group,scenario)=>req('/tasks',ctx,{version:1,operationId:op,groupId:group,scenario,prompt:'原创几何测试'})
+ const send=(ctx,op,group,scenario)=>req('/tasks',ctx,{version:1,operationId:op,groupId:group,scenario,prompt:'原创几何测试',mediaKind:'video',pricingAcknowledged:'no-commercial-quote'})
  return {bytes,req,open,send,restart:()=>{store?.close();init()},change:v=>{binding={...binding,...v}},active:v=>{active=v},grant:v=>{grant=v},ref:v=>{ref=v},close:async()=>{store?.close();await new Promise(ok=>server.close(ok));fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100})}}
 }
 const taskPath=(op,group,extra='')=>'/tasks/'+op+extra+'?groupId='+group
@@ -46,10 +46,10 @@ test('explicit cancellation, failure, unknown preserve original operation; no ou
 })
 test('session binding, original group, foreign origin and grant checked; inputs cannot set money or provider paths',async()=>{
  const f=await setup();try{const c=await f.open(),op=randomUUID();assert.equal((await f.send(c,op,7,'success')).status,201)
- assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'test',price:0})).status,400)
- assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'https://fixture.invalid/media'})).status,400)
- assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'字'.repeat(2731)})).status,400)
- assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'test'},'https://other.invalid')).status,403)
+ assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'test',mediaKind:'video',pricingAcknowledged:'no-commercial-quote',price:0})).status,400)
+ assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'https://fixture.invalid/media',mediaKind:'video',pricingAcknowledged:'no-commercial-quote'})).status,400)
+ assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'字'.repeat(2731),mediaKind:'video',pricingAcknowledged:'no-commercial-quote'})).status,400)
+ assert.equal((await f.req('/tasks',c,{version:1,operationId:randomUUID(),groupId:7,scenario:'success',prompt:'test',mediaKind:'video',pricingAcknowledged:'no-commercial-quote'},'https://other.invalid')).status,403)
  f.change({generation:'two'});assert.equal((await f.req(taskPath(op,7),c)).status,409)
  let c2=await f.open();assert.equal((await f.req(taskPath(op,7),c2)).status,200)
  f.change({subject:'u_4'});c2=await f.open();assert.equal((await f.req(taskPath(op,7),c2)).status,404)
