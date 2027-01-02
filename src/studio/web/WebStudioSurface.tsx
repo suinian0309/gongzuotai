@@ -20,6 +20,7 @@ const WebCanvas=lazy(()=>import('./WebCanvasDesk').then(x=>({default:x.WebCanvas
 const WebDirector=lazy(()=>import('./WebDirectorDesk').then(x=>({default:x.WebDirectorDesk})))
 const WebShotDraft=lazy(()=>import('./WebShotDraftHandoff').then(x=>({default:x.WebShotDraftHandoff})))
 const WebTaskReceipts=lazy(()=>import('./WebTaskReceipts').then(x=>({default:x.WebTaskReceipts})))
+const WebMediaLab=lazy(()=>import('./WebMediaLab').then(x=>({default:x.WebMediaLab})))
 const WebAssetVault=lazy(()=>import('./WebAssetVault').then(x=>({default:x.WebAssetVault})))
 const WebProjectVault=lazy(()=>import('./WebProjectVault').then(x=>({default:x.WebProjectVault})))
 const WebAccount=lazy(()=>import('./WebAccountSurface').then(x=>({default:x.WebAccountSurface})))
@@ -58,6 +59,7 @@ export function WebStudioSurface({workspace,onCopyAsset,onRestore,onTool,onProje
  {route==='canvas'&&<Suspense fallback={<p>正在打开画布…</p>}><WebCanvas draftPrompt={canvasDraft} onUsePrompt={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}
  {route==='drama'&&<Suspense fallback={<p>正在打开导演工具…</p>}><WebDirector importedDraft={directorDraft} onDismissDraft={()=>setDirectorDraft(undefined)} onCreateProject={p=>{const ok=onProject(p);if(ok)go('projects');return ok}} onOpenWorkshop={()=>go('projects')}/></Suspense>}
  {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开任务回执…</p>}><WebTaskReceipts/></Suspense>}
+ {route==='tasks'&&!demo&&<Suspense fallback={<p>正在打开本机媒体测试…</p>}><WebMediaLab workspace={workspace} onCopy={onCopyAsset}/></Suspense>}
  {route==='tasks'&&<WebDemoDesk enabled={demo} revision={revision} onExit={()=>setDemo(false)}/>}
  {route==='dialogue'&&<Suspense fallback={<p>正在打开对话创作…</p>}><WebDialogue onUseDraft={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}} onUseDirector={s=>{setDirectorDraft({id:crypto.randomUUID(),text:s});go('drama')}}/></Suspense>}
  {route==='skills'&&<Suspense fallback={<p>正在打开技能库…</p>}><WebSkills onUse={s=>{refill({id:crypto.randomUUID(),text:s});go('create')}}/></Suspense>}

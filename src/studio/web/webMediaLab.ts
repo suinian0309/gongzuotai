@@ -1,0 +1,89 @@
+import {localWork} from './webWorkAssets'
+import type {Work} from '../workspace'
+const BASE='/studio/api/media-lab',MAX=4*1024*1024
+export const labScenarios=['success','failure','unknown'] as const
+export type LabScenario=typeof labScenarios[number]
+export type LabState='queued'|'running'|'completed'|'failed'|'unknown'|'cancelled'
+export type LabScope={context:string;expiresAt:number;groups:number[]}
+export type LabIdentity={operationId:string;groupId:number}
+export type LabTask=LabIdentity&{scenario:LabScenario;state:LabState;createdAt:number;updatedAt:number;resultAvailable:boolean;kind:'synthetic-local';model:'synthetic-fixed-video';seconds:15;resolution:'720p';automaticRetry:false}
+const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+const exact=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k))
+export const labOperation=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
+const group=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0
+export const activeLabState=(v:LabState)=>v==='queued'||v==='running'
+export const validLabPrompt=(s:string)=>!!s.trim()&&new TextEncoder().encode(s).byteLength<=8192&&!/@素材\d|https?:\/\/|data:(?:image|audio|video)\/|blob:/i.test(s)
+export class LabIssue extends Error{constructor(public state:string){super(labMessage(state))}}
+export const labMessage=(v:string)=>({
+ unavailable:'当前未注册本机媒体测试服务。普通预览及真实站点都不能启用此测试。',
+ forbidden:'当前会话没有原组的本机媒体测试授权。',
+ 'signed-out':'本机测试会话已失效，请重新检查授权。',
+ expired:'本机测试授权已过期；保留原组和操作号。',
+ 'context-changed':'原授权上下文已更改。请重新核对原组与操作号。',
+ 'original-operation-exists':'原操作号已存在，不会重复创建。请只读恢复同一操作号。',
+ 'not-found':'当前原组和授权绑定未查到该测试操作。结果未知，不能凭此重新创建。',
+ 'invalid-request':'输入、测试规格或操作号不符合本机合同。',
+ 'not-cancellable':'任务已不在可取消的本机状态，请读取原操作。',
+ 'result-unavailable':'固定测试片尚不可取回或已不匹配；不会伪造结果。',
+ 'lab-limit':'此测试绑定已达到本机任务容量上限。',
+ aborted:'已停止等待本次操作；如果已确认创建，需核对原操作号。',
+ 'service-error':'本机测试服务或网络结果未知，请只读核对原操作，不重发。',
+ 'invalid-response':'返回未通过本机测试合同核对，结果未知。'
+ } as Record<string,string>)[v]||'本机测试操作未取得结果。'
+async function response(path:string,method:'GET'|'POST',signal:AbortSignal,scope?:LabScope,data?:unknown){
+ if(signal.aborted)throw new LabIssue('aborted')
+ if(scope&&scope.expiresAt<=Date.now())throw new LabIssue('expired')
+ const c=new AbortController(),abort=()=>c.abort();signal.addEventListener('abort',abort,{once:true})
+ const timer=setTimeout(abort,12000)
+ try{
+  const r=await fetch(BASE+path,{method,headers:{Accept:'application/json',...(scope?{'X-Studio-Lab-Context':scope.context}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),credentials:'same-origin',redirect:'error',cache:'no-store',signal:c.signal})
+  if(r.status===404&&path==='/status')throw new LabIssue('unavailable')
+  if(path.includes('/result?')&&r.status===200){const sha=r.headers.get('X-Studio-Lab-Sha256'),length=Number(r.headers.get('Content-Length'))
+    if(r.headers.get('content-type')!=='video/mp4'||!sha||!/^[0-9a-f]{64}$/.test(sha)||!Number.isSafeInteger(length)||length<16||length>MAX||!r.body)throw new LabIssue('invalid-response')
+    const reader=r.body.getReader(),parts:Uint8Array[]=[];let total=0
+    try{for(;;){const item=await reader.read();if(item.done)break;total+=item.value.byteLength;if(total>length||total>MAX){await reader.cancel().catch(()=>{});throw new LabIssue('invalid-response')}parts.push(item.value)}}finally{reader.releaseLock()}
+    if(total!==length)throw new LabIssue('invalid-response')
+    const bytes=new Uint8Array(total);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length}
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('')
+    if(hash!==sha||String.fromCharCode(...bytes.subarray(4,8))!=='ftyp')throw new LabIssue('invalid-response')
+    return new Blob([bytes],{type:'video/mp4'})
+  }
+  if(!/^application\/json(?:\s*;|$)/i.test(r.headers.get('content-type')||'')||!r.body)throw new LabIssue('invalid-response')
+  const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let bytes=0,s=''
+  try{for(;;){const item=await reader.read();if(item.done)break;bytes+=item.value.byteLength;if(bytes>65536){await reader.cancel().catch(()=>{});throw new LabIssue('invalid-response')}s+=decoder.decode(item.value,{stream:true})}}finally{reader.releaseLock()}
+  const v:unknown=JSON.parse(s+decoder.decode())
+  if(!object(v)||v.version!==1||typeof v.state!=='string')throw new LabIssue('invalid-response')
+  if(r.status!==200&&r.status!==201)throw new LabIssue(v.state)
+  return v
+ }catch(e){if(signal.aborted)throw new LabIssue('aborted');if(e instanceof LabIssue)throw e;throw new LabIssue('service-error')}
+ finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
+}
+export async function loadLabScope(signal:AbortSignal):Promise<LabScope>{
+ const r=await response('/status','GET',signal)
+ if(!object(r)||!exact(r,['version','state','kind','context','expiresAt','groups'])||r.state!=='ready'||r.kind!=='synthetic-local'||!labOperation(r.context)||typeof r.expiresAt!=='number'||!Number.isSafeInteger(r.expiresAt)||r.expiresAt<=Date.now()||r.expiresAt>Date.now()+300000||!Array.isArray(r.groups)||r.groups.length<1||r.groups.length>8||!r.groups.every(group)||new Set(r.groups).size!==r.groups.length)throw new LabIssue('invalid-response')
+ return {context:r.context,expiresAt:r.expiresAt,groups:r.groups}
+}
+const taskOf=(r:unknown,q:LabIdentity):LabTask=>{
+ if(!object(r)||!exact(r,['version','state','task'])||r.version!==1||r.state!=='ok'||!object(r.task))throw new LabIssue('invalid-response')
+ const t=r.task
+ if(!exact(t,['operationId','groupId','scenario','state','createdAt','updatedAt','resultAvailable','kind','model','seconds','resolution','automaticRetry'])||t.operationId!==q.operationId||t.groupId!==q.groupId||!labScenarios.includes(t.scenario as LabScenario)||!['queued','running','completed','failed','unknown','cancelled'].includes(String(t.state))||typeof t.createdAt!=='number'||!Number.isSafeInteger(t.createdAt)||typeof t.updatedAt!=='number'||!Number.isSafeInteger(t.updatedAt)||t.updatedAt<t.createdAt||typeof t.resultAvailable!=='boolean'||t.resultAvailable&&t.state!=='completed'||t.kind!=='synthetic-local'||t.model!=='synthetic-fixed-video'||t.seconds!==15||t.resolution!=='720p'||t.automaticRetry!==false)throw new LabIssue('invalid-response')
+ return t as LabTask
+}
+const pathOf=(q:LabIdentity,scope:LabScope,suffix='')=>{
+ if(!labOperation(q.operationId)||!scope.groups.includes(q.groupId))throw new LabIssue('invalid-request')
+ return '/tasks/'+q.operationId+suffix+'?groupId='+q.groupId
+}
+export async function createLabTask(scope:LabScope,q:LabIdentity,scenario:LabScenario,prompt:string,signal:AbortSignal):Promise<LabTask>{
+ pathOf(q,scope)
+ if(!labScenarios.includes(scenario)||!validLabPrompt(prompt))throw new LabIssue('invalid-request')
+ return taskOf(await response('/tasks','POST',signal,scope,{version:1,...q,scenario,prompt}),q)
+}
+export const readLabTask=async(scope:LabScope,q:LabIdentity,signal:AbortSignal)=>taskOf(await response(pathOf(q,scope),'GET',signal,scope),q)
+export const cancelLabTask=async(scope:LabScope,q:LabIdentity,signal:AbortSignal)=>taskOf(await response(pathOf(q,scope,'/cancel'),'POST',signal,scope,{version:1}),q)
+export async function copyLabResult(scope:LabScope,q:LabIdentity,signal:AbortSignal):Promise<Work>{
+ const blob=await response(pathOf(q,scope,'/result'),'GET',signal,scope)
+ if(!(blob instanceof Blob)||signal.aborted)throw new LabIssue('invalid-response')
+ const w=await localWork({id:'lab-'+q.operationId,name:'本机合成测试片.mp4',mime:'video/mp4',bytes:blob.size,savedAt:Date.now()},blob)
+ if(signal.aborted)throw new LabIssue('aborted')
+ return {...w,id:'lab_'+q.operationId,prompt:'本机合成测试片 · '+q.operationId.slice(0,8)+' · 非模型作品'}
+}
