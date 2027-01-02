@@ -96,6 +96,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
   const [loaded,setLoaded]=useState(false),[storageReady,setStorageReady]=useState(false),[storageWarning,setStorageWarning]=useState('')
   const [references,setReferences]=useState<Reference[]>([]),[allModels,setAllModels]=useState(false)
   const [gallery,showGallery]=useState(false),[mobileMenu,setMobileMenu]=useState(false)
+  const [archiveOpen,setArchiveOpen]=useState(false)
   const [back,returnTo]=useState(0)
   const [batchQueue,setBatchQueue]=useState<BatchQueue>([]),[batchDraft,setBatchDraft]=useState<BatchDraftItem[]>([]),[batchRunning,setBatchRunning]=useState(false)
   const [batchPolling,setBatchPolling]=useState(false)
@@ -524,6 +525,13 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
     <button className="ks-asset-preview" onClick={()=>openWork(w)}>{w.kind===1?<Image size={26}/>:w.kind===2?<VideoCamera size={26}/>:<NotePencil size={26}/>}<span><b>{w.prompt.slice(0,75)||titles[w.kind]}</b><small>{titles[w.kind]} · {when(w.createdAt)}{w.link?' · '+(projectOf(w.link.projectId)?.title||'已删除项目'):''}</small></span></button>
     <button onClick={()=>exportWork(w)}>导出</button><button onClick={()=>removeWork(w)}>删除</button>
   </div>)
+  const projectArchivePanel=<ProjectTransferPanel workspace={{works,projects,logs,task,batchQueue}} activeProjectId={activeId} disabled={!loaded||!storageReady||busy||batchRunning||batchPolling||tracking||!!task||hostBlocked.current} onCommit={async(next,selected)=>{
+        if(locked.current||batchRunning||batchPolling||tracking||live.current.task||hostBlocked.current)throw Error('请在工作区空闲时重试，未写入')
+        const before=live.current;if(before.works!==works||before.projects!==projects)throw Error('项目已变化，请重新预检')
+        locked.current=true;wait(true)
+        try{await persistWorkspace({...before,works:next.works,projects:next.projects,batchQueue:queueRef.current});save(next.works);setProjects(next.projects);if(selected)setActiveId(selected);else if(activeId&&!next.projects.some(p=>p.id===activeId))setActiveId('')}
+        finally{locked.current=false;wait(false)}
+      }}/>
   return <div className="pa-root ks ks-pro kc-studio">
     <style>{css+mediaStyle}</style>
     <header className="ks-top"><strong><i>K</i> Kejicode Studio</strong><button className="ks-menu-button" aria-label="打开工作台导航" onClick={()=>setMobileMenu(!mobileMenu)}><CirclesFour/></button>
@@ -573,6 +581,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
       <div className="ks-recent">{projects.length?projects.slice(0,4).map(p=><button key={p.id} onClick={()=>{setActiveId(p.id);open(6)}}><Folder size={20}/><span><b>{p.title}</b><small>{p.stages.filter(s=>s.status==='done').length}/{p.stages.length} 阶段 · {when(p.updatedAt)}</small></span><CaretRight/></button>):<div className="ks-empty-mini">还没有项目。选择上方工坊，创建第一个工作流。</div>}</div>
       <div className="ks-section-head"><h2>精选模板</h2><button onClick={galleryOpen}>完整提示词库 <ArrowRight/></button></div>{templates()}
     </div>}
+    {page===6&&<div className="kc-project-archive"><button type="button" aria-expanded={archiveOpen} onClick={()=>setArchiveOpen(v=>!v)}>{archiveOpen?'收起工程文件':'工程文件：备份 / 恢复'}</button>{archiveOpen&&projectArchivePanel}</div>}
     {page===6&&legacy&&projectOf(activeId)&&<button className="ks-context" disabled={busy} title="原版工坊使用独立项目与后端设置" onClick={()=>legacy(projectOf(activeId)?.type)}>进入原版{workflowTemplates.find(w=>w.type===projectOf(activeId)?.type)?.title} · 独立项目 <ArrowRight/></button>}
     {page===6&&editorMaterial&&<section className="ks-manager"><button onClick={()=>setEditorMaterial(undefined)}>返回编辑器</button><h3>选择回填素材：{editorMaterial.target.label}</h3><MaterialPicker works={works} projects={projects} activeProjectId={editorMaterial.projectId} disabled={busy} onImport={archiveMaterial} onSelect={useEditorMaterial}/></section>}
     {page===6&&<ProjectWorkspace projects={projects} activeId={activeId} editorReload={editorReload} onBatch={prepareProjectBatch} onPickMaterial={prepareEditorMaterial} onOpenClip={id=>{const w=works.find(w=>w.id===id&&w.kind===2);if(w)openWork(w);else say('作品已从素材库移除')}} onSelect={setActiveId} onCreate={createProject}
@@ -626,13 +635,7 @@ export function Studio({send,legacy,workspaceHost,accountHost}:{send:Transport;l
         if(!loaded||!storageReady||busy||hostBlocked.current||projects.length>=maxProjects){say('当前工作区无法创建草稿；请先恢复可写状态或整理项目');return}
         try{const p=projectForCatalog(choice);setProjects(old=>[p,...old]);setActiveId(p.id);open(6);say('已存为本机工坊草稿；未绑定 API Key、未生成、未扣费。')}catch(e){say(e instanceof Error?e.message:'无法创建目录草稿')}
       }}/>
-      <ProjectTransferPanel workspace={{works,projects,logs,task,batchQueue}} activeProjectId={activeId} disabled={!loaded||!storageReady||busy||batchRunning||batchPolling||tracking||!!task||hostBlocked.current} onCommit={async(next,selected)=>{
-        if(locked.current||batchRunning||batchPolling||tracking||live.current.task||hostBlocked.current)throw Error('请在工作区空闲时重试，未写入')
-        const before=live.current;if(before.works!==works||before.projects!==projects)throw Error('项目已变化，请重新预检')
-        locked.current=true;wait(true)
-        try{await persistWorkspace({...before,works:next.works,projects:next.projects,batchQueue:queueRef.current});save(next.works);setProjects(next.projects);if(selected)setActiveId(selected);else if(activeId&&!next.projects.some(p=>p.id===activeId))setActiveId('')}
-        finally{locked.current=false;wait(false)}
-      }}/>
+      {projectArchivePanel}
       {workspaceHost&&!deviceOnly.current&&<section className="ks-settings-panel"><h3>Host 工作区存储</h3><p>{hostBlocked.current?'Host 版本冲突或不可用；批量收费请求暂停，仍保留独立浏览器恢复副本。':'现有认证 Host 的版本化 SQLite 存储。浏览器旧工作区保留。'}</p><button disabled={busy} onClick={()=>void loadWorkspace('host-recovery').then(w=>downloadEditorFile(new Blob([JSON.stringify(w)],{type:'application/json'}),'KejicodeStudio-host-recovery.json')).catch(()=>say('无法导出恢复副本'))}>导出本地 Host 恢复副本 JSON</button><small>该副本只供人工核对和恢复，不自动覆盖 Host 数据。</small></section>}
       <div className="ks-settings-panel"><b>网关接入</b><p>{endpoint||'构建未设置网关地址'}</p>
       <label>API Key<input type="password" disabled={busy} autoComplete="off" value={key} onChange={e=>{setKey(e.target.value.trim());setModels([]);choose({});setTracking(false);say('')}}/></label>

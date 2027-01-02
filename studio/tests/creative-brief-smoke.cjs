@@ -13,6 +13,7 @@ async function widthTest(width){
  const wait=async(s,msg)=>{for(let i=0;i<35;i++){if(await js(s))return;await pause()}throw Error(msg)}
  await w.loadFile(path.join(root,'web/index.html'))
  await wait("!!document.querySelector('.kc-brief')",'missing real Studio homepage')
+ await pause();await pause();fs.writeFileSync(path.join(out,'home-'+width+'.png'),(await w.webContents.capturePage()).toPNG())
  await click('填写创作简报');await click('预览简报')
  await wait("document.querySelector('.kc-brief [role=alert]')?.textContent.includes('受众')",'missing required-field error')
  await click('填入可编辑示例');await click('预览简报')

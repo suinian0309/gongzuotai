@@ -30,7 +30,7 @@ export function ProjectTransferPanel({workspace,activeProjectId,disabled,onCommi
  }
  const frozen=!!disabled||busy
  return <section className="project-transfer" aria-label="工程备份与恢复">
-  <header><small>本机文件 · 无需联网</small><h2>工程备份与恢复</h2><p>把工坊步骤、编辑文稿和关联作品一起带走。导入只添加副本，不覆盖原件，不提交生成任务。</p></header>
+  <div className="project-transfer-intro"><small>本机文件 · 无需联网</small><h2>工程备份与恢复</h2><p>把工坊步骤、编辑文稿和关联作品一起带走。导入只添加副本，不覆盖原件，不提交生成任务。</p></div>
   <div className="project-transfer-grid">
    <fieldset disabled={frozen}><legend>导出工程</legend><label>选择工程<select value={selected} onChange={e=>setChosen(e.target.value)}>{!selected&&<option value="">还没有工程</option>}{workspace.projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
     <button type="button" disabled={!selected} onClick={()=>void run(async()=>{
