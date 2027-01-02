@@ -1,5 +1,5 @@
 'use strict'
-const {DatabaseSync}=require('node:sqlite'),{createHash}=require('node:crypto')
+const {DatabaseSync}=require('node:sqlite'),{createHash,randomUUID}=require('node:crypto')
 const LIMIT=4*1024*1024
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const group=v=>Number.isSafeInteger(v)&&v>0
@@ -21,7 +21,7 @@ function createMediaLabStore({filename,fixtureBytes,imageFixtureBytes,queueMs=25
  const fixtures={video:makeFixture(fixtureBytes,'video'),...(imageFixtureBytes!==undefined?{image:makeFixture(imageFixtureBytes,'image')}:{})}
  const configured=kinds.filter(k=>Object.hasOwn(fixtures,k))
  const db=new DatabaseSync(filename)
- db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS lab_tasks(owner TEXT NOT NULL, op TEXT NOT NULL, grp INTEGER NOT NULL, scenario TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, start_at INTEGER NOT NULL, finish_at INTEGER NOT NULL, fixture_sha TEXT NOT NULL, media_kind TEXT NOT NULL DEFAULT 'video', PRIMARY KEY(owner,op))")
+ db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS lab_tasks(owner TEXT NOT NULL, op TEXT NOT NULL, grp INTEGER NOT NULL, scenario TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, start_at INTEGER NOT NULL, finish_at INTEGER NOT NULL, fixture_sha TEXT NOT NULL, media_kind TEXT NOT NULL DEFAULT 'video', PRIMARY KEY(owner,op)); CREATE TABLE IF NOT EXISTS lab_batch_spaces(owner TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE)")
  // Local synthetic store only: preserve all previously created video UUIDs and fixture digests.
  db.exec('BEGIN IMMEDIATE')
  try{if(!db.prepare('PRAGMA table_info(lab_tasks)').all().some(c=>c.name==='media_kind'))db.exec("ALTER TABLE lab_tasks ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'video'")
@@ -70,6 +70,12 @@ function createMediaLabStore({filename,fixtureBytes,imageFixtureBytes,queueMs=25
   if(r.state!=='completed'||!fixture||r.fixture_sha!==fixture.sha)fail(409,'result-unavailable') // never replace original bytes, even after restart
   return {bytes:Buffer.from(fixture.bytes),sha:fixture.sha,mime:fixture.mime}
  }
- return {create,get,cancel,result,kinds:()=>[...configured],close:()=>{if(!closed){closed=true;clearInterval(timer);db.close()}}}
+ // Opaque random browser recovery namespace; not an account token, a task, or a ledger.
+ function batchSpace(owner){
+  if(typeof owner!=='string'||!/^[0-9a-f]{64}$/.test(owner))fail(400,'invalid-request')
+  db.prepare('INSERT OR IGNORE INTO lab_batch_spaces(owner,ref) VALUES(?,?)').run(owner,randomUUID())
+  return db.prepare('SELECT ref FROM lab_batch_spaces WHERE owner=?').get(owner).ref
+ }
+ return {create,get,cancel,result,batchSpace,kinds:()=>[...configured],close:()=>{if(!closed){closed=true;clearInterval(timer);db.close()}}}
 }
 module.exports={createMediaLabStore,LabError}

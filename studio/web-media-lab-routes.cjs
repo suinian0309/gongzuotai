@@ -21,6 +21,7 @@ function body(req,signal){return new Promise((ok,no)=>{
 })}
 function routeOf(raw){
  if(raw===ROOT+'/status')return {kind:'status',method:'GET'}
+ if(raw===ROOT+'/batch-context')return {kind:'batch-context',method:'GET'}
  if(raw===ROOT+'/tasks')return {kind:'create',method:'POST'}
  const m=typeof raw==='string'&&/^\/studio\/api\/media-lab\/tasks\/([0-9a-f-]{36})(\/result|\/cancel)?\?groupId=([1-9][0-9]{0,14})$/.exec(raw)
  if(!m||!uuid(m[1])||!group(Number(m[3])))return
@@ -78,6 +79,7 @@ function createMediaLabRoutes({origin,sites=[],adapter,store,timeoutMs=10000}={}
    const again=await grant()
    if(key(b,again)!==entry.key||entry.until<=Date.now())return answer(409,'context-changed')
    const o=owner(b,g)
+   if(q.kind==='batch-context'){if(typeof store.batchSpace!=='function')return answer(501,'unavailable');return answer(200,'ok',{kind:'synthetic-local',batchRef:store.batchSpace(o)})}
    if(q.kind==='create'){
     if(!exact(raw,['version','operationId','groupId','scenario','prompt','mediaKind','pricingAcknowledged'])||raw.version!==1||!uuid(raw.operationId)||!g.groupIds.includes(raw.groupId)||!['image','video'].includes(raw.mediaKind)||raw.pricingAcknowledged!=='no-commercial-quote'||!['success','failure','unknown'].includes(raw.scenario)||typeof raw.prompt!=='string'||!raw.prompt.trim()||Buffer.byteLength(raw.prompt,'utf8')>8192||/@素材\d|https?:\/\/|data:(?:image|audio|video)\/|blob:/i.test(raw.prompt))return answer(400,'invalid-request')
     if(!g.mediaKinds.includes(raw.mediaKind))return answer(403,'forbidden')

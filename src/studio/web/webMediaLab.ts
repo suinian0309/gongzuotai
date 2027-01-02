@@ -69,6 +69,11 @@ export async function loadLabScope(signal:AbortSignal):Promise<LabScope>{
  if(!object(r)||!exact(r,['version','state','kind','context','expiresAt','groups','mediaKinds','pricingPolicy'])||r.state!=='ready'||r.kind!=='synthetic-local'||!labOperation(r.context)||typeof r.expiresAt!=='number'||!Number.isSafeInteger(r.expiresAt)||r.expiresAt<=Date.now()||r.expiresAt>Date.now()+300000||!Array.isArray(r.groups)||r.groups.length<1||r.groups.length>8||!r.groups.every(group)||new Set(r.groups).size!==r.groups.length||r.pricingPolicy!=='no-commercial-quote'||!Array.isArray(r.mediaKinds)||r.mediaKinds.length<1||r.mediaKinds.length>2||!r.mediaKinds.every(k=>k==='image'||k==='video')||new Set(r.mediaKinds).size!==r.mediaKinds.length)throw new LabIssue('invalid-response')
  return {context:r.context,expiresAt:r.expiresAt,groups:r.groups,mediaKinds:r.mediaKinds,pricingPolicy:'no-commercial-quote'}
 }
+export async function loadLabBatchRef(scope:LabScope,signal:AbortSignal):Promise<string>{
+ const r=await response('/batch-context','GET',signal,scope)
+ if(!object(r)||!exact(r,['version','state','kind','batchRef'])||r.state!=='ok'||r.kind!=='synthetic-local'||!labOperation(r.batchRef))throw new LabIssue('invalid-response')
+ return r.batchRef
+}
 const taskOf=(r:unknown,q:LabIdentity,scope:LabScope,expected?:LabKind):LabTask=>{
  if(!object(r)||!exact(r,['version','state','task'])||r.version!==1||r.state!=='ok'||!object(r.task))throw new LabIssue('invalid-response')
  const t=r.task

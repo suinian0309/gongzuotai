@@ -57,3 +57,15 @@ test('session binding, original group, foreign origin and grant checked; inputs 
  f.grant(false);assert.equal((await f.req('/status')).status,403);f.active(false);assert.equal((await f.req('/status')).status,401)
  }finally{await f.close()}
 })
+test('batch recovery namespace is opaque, durable, authenticated and isolated; read creates no financial or media task',async()=>{
+ const f=await setup();try{
+  const c=await f.open(),open=async(ctx)=>{const r=await f.req('/batch-context',ctx);assert.equal(r.status,200);const v=await r.json();assert.deepEqual(Object.keys(v).sort(),['batchRef','kind','state','version']);assert.equal(v.kind,'synthetic-local');assert(/^[0-9a-f-]{36}$/.test(v.batchRef));return v.batchRef}
+  const a=await open(c);assert.equal(await open(c),a);assert.equal((await f.req('/batch-context',undefined)).status,409)
+  f.restart();assert.equal((await f.req('/batch-context',c)).status,409);const c2=await f.open();assert.equal(await open(c2),a)
+  f.change({subject:'u_4'});assert.equal((await f.req('/batch-context',c2)).status,409);const b=await open(await f.open());assert.notEqual(b,a)
+  f.change({subject:'u_3'});assert.equal(await open(await f.open()),a)
+  f.ref('new-synthetic-binding');assert.notEqual(await open(await f.open()),a)
+  f.grant(false);assert.equal((await f.req('/batch-context',c2)).status,403)
+ }finally{await f.close()}
+ const f2=await setup(false);try{assert.equal((await f2.req('/batch-context',randomUUID())).status,501)}finally{await f2.close()}
+})

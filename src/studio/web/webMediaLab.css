@@ -9,3 +9,8 @@
 .kw-media-lab button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
 .kw-media-lab dl{display:grid;gap:4px;min-width:0}.kw-media-lab dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:660px){.kw-media-lab .kw-lab-grid{grid-template-columns:minmax(0,1fr)}.kw-media-lab .kw-lab-actions button{flex:1 1 140px}}
+
+.kw-lab-batch,.kw-lab-row{display:grid;gap:10px;min-width:0;border:1px solid var(--kw-line,#d5dbe5);border-radius:10px;padding:12px}
+.kw-lab-batch h3,.kw-lab-row h4,.kw-lab-batch p{margin:0}
+.kw-lab-row fieldset{padding:9px}
+.kw-lab-row .kw-lab-review pre{max-height:140px;overflow:auto}

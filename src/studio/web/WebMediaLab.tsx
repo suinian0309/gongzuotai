@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import type {Work,Workspace} from '../workspace'
 import type {WorkTarget} from './webWorkAssets'
 import {activeLabState,cancelLabTask,copyLabResult,createLabTask,labOperation,loadLabScope,readLabTask,validLabPrompt,labKindLabel,labSpecLabel,LabIssue,type LabScope,type LabIdentity,type LabScenario,type LabTask,type LabKind} from './webMediaLab'
+import {WebMediaBatch} from './WebMediaBatch'
 import './webMediaLab.css'
 
 const statusLabel={queued:'已排队',running:'测试执行中',completed:'固定测试结果可归档',failed:'已明确测试失败',unknown:'结果未知 · 仅核对原号',cancelled:'已取消测试'}
@@ -104,6 +105,7 @@ export function WebMediaLab({workspace,onCopy}:Props){
     <button type="button" disabled={!!busy||already||!!archiveProject&&!slot} onClick={()=>void archive()}>归档{resultName}到本机</button>{already&&<p>此操作的独立{resultName}已在本机，不重复归档。</p>}</section>}
    {canNew&&<button type="button" disabled={!!busy} onClick={reset}>准备新的独立测试</button>}
   </section>}
+  {scope&&<WebMediaBatch key={scope.context} scope={scope} workspace={workspace} onCopy={onCopy} onGrantLost={clearGrant}/>}
   {busy&&busy!=='archive'&&<button type="button" onClick={stop}>停止等待当前测试操作</button>}
   <p role="status">{busy?'正在处理本机测试…':note}</p>
  </section>
