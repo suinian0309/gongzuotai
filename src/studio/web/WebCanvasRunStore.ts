@@ -1,7 +1,7 @@
 import {recoveredRun,type CanvasRun,type RunState,type StepState} from './WebCanvasRun'
 const NAME='kejicode-studio-canvas-runs-v1',STORE='runs',LIMIT=5
 const states:RunState[]=['running','done','partial','cancelled','interrupted']
-const steps:StepState[]=['pending','running','done','blocked','skipped','failed','cancelled']
+const steps:StepState[]=['pending','running','done','blocked','skipped','failed','cancelled','unknown']
 let connection:Promise<IDBDatabase>|undefined
 function openDb(){
  if(!connection)connection=new Promise<IDBDatabase>((resolve,reject)=>{
@@ -17,7 +17,10 @@ function checked(v:unknown):v is CanvasRun{
  const r=v as Partial<CanvasRun>|null
  return !!r&&r.format==='kejicode.canvas.run'&&r.version===1&&typeof r.id==='string'&&r.id.length<=128&&
   typeof r.title==='string'&&r.title.length<=120&&Number.isFinite(r.startedAt)&&Number.isFinite(r.updatedAt)&&
-  states.includes(r.state as RunState)&&Array.isArray(r.steps)&&r.steps.length<=80&&r.steps.every(s=>s&&typeof s.id==='string'
+  states.includes(r.state as RunState)&&Array.isArray(r.steps)&&r.steps.length<=80&&
+  (r.scope===undefined||!!r.scope&&['target','retry'].includes(r.scope.kind)&&typeof r.scope.targetId==='string'
+   &&r.steps.some(s=>s?.id===r.scope?.targetId)&&(r.scope.kind!=='retry'||typeof r.scope.previousRunId==='string'&&r.scope.previousRunId.length<=128))&&
+  r.steps.every(s=>s&&typeof s.id==='string'
    &&s.id.length<=128&&typeof s.title==='string'&&s.title.length<=120&&typeof s.note==='string'&&s.note.length<=300
    &&Array.isArray(s.parents)&&s.parents.length<=80&&s.parents.every((id:unknown)=>typeof id==='string'&&id.length<=128)
    &&['gather','outline','model'].includes(s.action)&&steps.includes(s.state)&&(s.output===undefined||typeof s.output==='string'&&s.output.length<=32768))
