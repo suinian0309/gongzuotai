@@ -11,6 +11,7 @@ export default function WebModelSpecifications({model:m,compare=false}:{model:We
   {compare&&<><div><dt>类型</dt><dd>{kindNames[m.kind]}</dd></div><div><dt>来源</dt><dd>{m.evidence==='demo'?'本机演示':'本站只读目录'}</dd></div><div><dt>调用权限</dt><dd>{m.invokable?'可进入确认':'仅浏览 / 核对'}</dd></div></>}
   <div><dt>参考图</dt><dd>{modelReferenceCount(m)}</dd></div>
   <div><dt>首帧 / 尾帧</dt><dd>{frameSupport(m.inputLimits?.startFrame)} / {frameSupport(m.inputLimits?.endFrame)}</dd></div>
+  <div><dt>音频 / 视频参考</dt><dd>{frameSupport(m.inputLimits?.audioReference)} / {frameSupport(m.inputLimits?.videoReference)}</dd></div>
   <div><dt>画面比例</dt><dd>{m.ratios.join(' / ')||'未提供'}</dd></div>
   <div><dt>时长</dt><dd>{modelSpecDuration(m)}</dd></div>
   <div><dt>分辨率</dt><dd>{m.resolutions.join(' / ')||'未提供'}</dd></div>

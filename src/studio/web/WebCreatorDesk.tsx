@@ -8,11 +8,13 @@ import WebModelSpecifications from './WebModelSpecifications'
 import {WebMediaPreflight} from './WebMediaPreflightPanel'
 import {addLocalReference,insertLocalMarker,referenceNumbers,type WebLocalReference} from './webPromptTools'
 import type {Work} from '../workspace'
+import {roleSummary,type LocalInputSlot} from './webInputRoleModel'
 export {createDemoWebCatalog} from './webCreatorModel'
 import './webCreatorDesk.css'
 import './webAuthorizedCatalog.css'
 
 const WebImageWorkshop=lazy(()=>import('./WebImageWorkshop'))
+const WebReferenceSlotsDesk=lazy(()=>import('./WebReferenceSlotsDesk'))
 const kinds=['image','video','text'] as const
 const allMarketKinds=['all',...kinds,'unknown'] as const
 const kindIcon={image:Images,video:FilmStrip,text:TextT,unknown:Stack}
@@ -37,7 +39,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
  const setMode=(view:'create'|'models')=>{setTab(view);onModeChange?.(view)}
  const [kind,setKind]=useState<CreatorKind>('image'),[vendor,setVendor]=useState(''),[selected,setSelected]=useState('')
  const [prompt,setPrompt]=useState(''),[opts,setOptions]=useState<CreatorOptions>(emptyOptions),[notice,setNotice]=useState('')
- const promptEditor=useRef<HTMLTextAreaElement>(null),[references,setReferences]=useState<WebLocalReference[]>([]),[imageWorkshop,setImageWorkshop]=useState(false)
+ const promptEditor=useRef<HTMLTextAreaElement>(null),[references,setReferences]=useState<WebLocalReference[]>([]),[imageWorkshop,setImageWorkshop]=useState(false),[roleSlots,setRoleSlots]=useState<LocalInputSlot[]>([]),[showRoleSlots,setShowRoleSlots]=useState(false)
  const [pendingPrefill,setPendingPrefill]=useState<{id:string;text:string}>(),[prefillNotice,setPrefillNotice]=useState('')
  useEffect(()=>{
   if(!prefill||handledPrefillIds.has(prefill.id))return
@@ -84,11 +86,11 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
  const chooseModel=(model:WebModel)=>{if(authorizedCatalog){site.selectRow(model.id);setMode('create');return}setKind(model.kind);setVendor(model.vendor);setSelected(model.id);setOptions(initialCreatorOptions(model));setNotice('');setMode('create')}
  const quoteAnchor=useRef<HTMLDivElement>(null)
  const inspectModel=(m:WebModel)=>{if(m.specObservedAt){site.selectRow(m.id);requestAnimationFrame(()=>quoteAnchor.current?.scrollIntoView({block:'start'}));return}void site.readRow(m.id).then(()=>requestAnimationFrame(()=>quoteAnchor.current?.scrollIntoView({block:'start'})))}
- const newDraft=()=>{if(prompt.trim()&&!window.confirm('清空当前未确认的提示词并新建本机草稿？'))return;if(authorizedCatalog)site.invalidate();setPrompt('');setReferences([]);setPendingPrefill(undefined);setPrefillNotice('');setSelected('');setVendor('');setOptions(emptyOptions);setNotice('');setMode('create')}
+ const newDraft=()=>{if((prompt.trim()||roleSlots.length)&&!window.confirm('清空当前未确认的提示词及本机参考组合并新建草稿？已明确保存的素材组合不受影响。'))return;if(authorizedCatalog)site.invalidate();setPrompt('');setReferences([]);setRoleSlots([]);setShowRoleSlots(false);setPendingPrefill(undefined);setPrefillNotice('');setSelected('');setVendor('');setOptions(emptyOptions);setNotice('');setMode('create')}
  let draftError=''
- try{buildWebOrderDraft(chosen,prompt,opts,references,assets)}catch(e){draftError=e instanceof Error?e.message:'草稿无效'}
+ try{buildWebOrderDraft(chosen,prompt,opts,references,assets,roleSlots.map(roleSummary))}catch(e){draftError=e instanceof Error?e.message:'草稿无效'}
  if(pendingPrefill)draftError='请先选择保留或替换外部草稿'
- const review=()=>{try{if(authorizedCatalog)throw Error('正式创建仍未开放；本机核对不授权提交。');if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts,references,assets));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
+ const review=()=>{try{if(authorizedCatalog)throw Error('正式创建仍未开放；本机核对不授权提交。');if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts,references,assets,roleSlots.map(roleSummary)));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
  const patchOpt=(k:keyof CreatorOptions,v:string)=>{setOptions(old=>({...old,[k]:v}));setNotice('')}
  const demoCount=models.filter(m=>m.evidence==='demo').length
  return <section className="kc-wc" aria-label="Web 创作工作台">
@@ -119,6 +121,8 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
       <label className="kc-wc-prompt"><span>创作提示词</span><textarea ref={promptEditor} aria-label="创作提示词" rows={4} value={prompt} maxLength={16000} placeholder={actualKind==='video'?'例如：清晨的工业厂房，镜头平稳向前，冷色调；保持主体一致。':actualKind==='image'?'例如：一张简约的科技产品形象海报，干净背景与专业光线。':'例如：为新产品写一份清楚的分段提纲。'} onChange={e=>{setPrompt(e.target.value);setNotice('')}}/><small>{prompt.length} / 16000</small></label>
       {onCanvasDraft&&<button type="button" disabled={!prompt.trim()||!!pendingPrefill} onClick={()=>onCanvasDraft(prompt)}>将当前文稿带到画布</button>}
       <WebPromptToolbar prompt={prompt} onPrompt={text=>{setPrompt(text);setNotice('')}} assets={assets} references={references} onReferences={setReferences} editor={promptEditor} onAssets={()=>onNavigate('assets')} preferredTemplate={(chosen?.kind||kind)==='video'?'video':(chosen?.kind||kind)==='text'?'writing':'visual'}/>
+      <button type="button" className="kc-wc-secondary" aria-expanded={showRoleSlots} onClick={()=>setShowRoleSlots(v=>!v)}>参考素材角色装配{roleSlots.length?'（'+roleSlots.length+'）':''}</button>
+      {showRoleSlots&&<Suspense fallback={<p role="status">正在打开本机角色装配…</p>}><WebReferenceSlotsDesk slots={roleSlots} onSlots={next=>{setRoleSlots(next);setNotice('')}} works={imageWorks} limits={chosen?.inputLimits} existingReferenceCount={references.length}/></Suspense>}
       {chosen?.evidence==='demo'&&<p className="kc-wc-empty-note">本机生成流程演示最多 2000 字；长稿仍可完整编辑并保留，不会截断。</p>}
       <div className="kc-wc-step"><span>03</span><div><h3>确认输出规格</h3><small>仅列出该模型当前目录明示的规格，不创造缺失参数。</small></div></div>
       {authorizedCatalog?(site.quotePanel||<p className="kc-wc-empty-note">读取所选模型的视频规格后，可按授权查询其分组售价。</p>):chosen?<div className="kc-wc-parameters">
@@ -127,7 +131,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
        {chosen.resolutions.length>0&&<label>分辨率<select aria-label="分辨率" value={chosen.resolutions.includes(opts.resolution)?opts.resolution:''} onChange={e=>patchOpt('resolution',e.target.value)}><option value="">请选择</option>{chosen.resolutions.map(r=><option key={r}>{r}</option>)}</select></label>}
        {!chosen.ratios.length&&!chosen.durations.length&&!chosen.resolutions.length&&<p className="kc-wc-empty-note">目录未暴露可选输出参数；不会猜测或提交空规格。</p>}
       </div>:<p className="kc-wc-empty-note">选择模型后展示真实可选参数。</p>}
-      {authorizedCatalog&&<WebMediaPreflight context={site.preflightContext} prompt={prompt} referenceCount={references.length} pendingPrefill={!!pendingPrefill} onOpenTasks={()=>onNavigate('tasks')}/>}
+      {authorizedCatalog&&<WebMediaPreflight context={site.preflightContext} prompt={prompt} referenceCount={references.length+roleSlots.length} pendingPrefill={!!pendingPrefill} onOpenTasks={()=>onNavigate('tasks')}/>}
       <footer className="kc-wc-footer"><div><small>参考金额 · 最终以确认页为准</small><strong>{authorizedCatalog?'仅支持只读报价':estimate??'报价待确认'}</strong>{chosen&&<small>{chosen.evidence==='demo'?'本机演示，不产生真实费用':modelPrice(chosen)||'当前目录未提供可核实价格'}</small>}</div><button type="button" className="kc-wc-primary" disabled={authorizedCatalog||!!draftError} onClick={review}>进入生成确认 <ArrowRight size={18}/></button></footer>
       {draftError&&<p className="kc-wc-empty-note">{authorizedCatalog?'当前没有生成授权。本页不发送提示词、不开单或扣费。':draftError}</p>}{notice&&<p role="status" className="kc-wc-note">{notice}</p>}
      </section>

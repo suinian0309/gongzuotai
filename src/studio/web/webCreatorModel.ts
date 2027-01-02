@@ -2,10 +2,11 @@
 // one vendor/group -> models. This adapter does not reuse backend settings
 // or fetch/widen authorization; only the supplied, projected catalog is used.
 import type {Work} from '../workspace'
+import {inputRoles,slotCapability,verifyRoleSummary,type LocalInputSummary} from './webInputRoleModel'
 import {selectedLocalReferences,type WebReferenceAsset,type WebLocalReference} from './webPromptTools'
 export type {WebReferenceAsset,WebLocalReference} from './webPromptTools'
 export type ModelDurationRange={min:number;max:number;step:number}
-export type ModelInputLimits={maxReferences?:number;startFrame?:boolean;endFrame?:boolean}
+export type ModelInputLimits={maxReferences?:number;startFrame?:boolean;endFrame?:boolean;audioReference?:boolean;videoReference?:boolean}
 export type ModelQuoteSummary={amount:string;currency:string;seconds:number;resolution:string;quotedAt:string}
 export type WebModel={
  id:string;label:string;vendor:string;kind:'image'|'video'|'text'|'unknown';description?:string
@@ -15,7 +16,7 @@ export type WebModel={
  modelId?:string;groupId?:number;manufacturer?:string;durationRange?:ModelDurationRange;inputLimits?:ModelInputLimits;observedQuote?:ModelQuoteSummary;specObservedAt?:string
  evidence:'demo'|'gateway';invokable:boolean
 }
-export type WebOrderDraft={modelId:string;prompt:string;ratio?:string;seconds?:number;resolution?:string;localReferences?:WebLocalReference[]}
+export type WebOrderDraft={modelId:string;prompt:string;ratio?:string;seconds?:number;resolution?:string;localReferences?:WebLocalReference[];localRoleInputs?:LocalInputSummary[]}
 export type WebCreatorRoute='tasks'|'assets'|'projects'|'drama'|'reference'|'status'
 export type WebCreatorDeskProps={
  mode:'create'|'models';catalog:readonly WebModel[];authorizedCatalog?:boolean
@@ -46,6 +47,8 @@ function projectInputs(limits:ModelInputLimits|undefined):ModelInputLimits|undef
  if(nonnegative(limits.maxReferences,100))fields.maxReferences=limits.maxReferences
  if(typeof limits.startFrame==='boolean')fields.startFrame=limits.startFrame
  if(typeof limits.endFrame==='boolean')fields.endFrame=limits.endFrame
+ if(typeof limits.audioReference==='boolean')fields.audioReference=limits.audioReference
+ if(typeof limits.videoReference==='boolean')fields.videoReference=limits.videoReference
  return Object.keys(fields).length?fields:undefined
 }
 function projectQuote(q:ModelQuoteSummary|undefined):ModelQuoteSummary|undefined{
@@ -100,7 +103,7 @@ export type CreatorOptions={ratio:string;seconds:string;resolution:string}
 export function initialCreatorOptions(model:WebModel):CreatorOptions{
  return {ratio:model.ratios[0]||'',seconds:model.durations.length?String(model.durations[0]):'',resolution:model.resolutions[0]||''}
 }
-export function buildWebOrderDraft(model:WebModel|undefined,prompt:string,opts:CreatorOptions,references:readonly WebLocalReference[]=[],assets:readonly WebReferenceAsset[]=[]):WebOrderDraft{
+export function buildWebOrderDraft(model:WebModel|undefined,prompt:string,opts:CreatorOptions,references:readonly WebLocalReference[]=[],assets:readonly WebReferenceAsset[]=[],roleInputs:readonly LocalInputSummary[]=[]):WebOrderDraft{
  if(!model)throw Error('请选择模型')
  if(!model.invokable)throw Error('该模型尚未获得可调用权限')
  const text=prompt.trim();if(!text||text.length>16000)throw Error('请输入 1–16000 字的创作提示词')
@@ -111,7 +114,9 @@ export function buildWebOrderDraft(model:WebModel|undefined,prompt:string,opts:C
  if(model.durations.length&&(!opts.seconds||!model.durations.includes(seconds)))throw Error('请选择当前模型支持的时长')
  const localReferences=selectedLocalReferences(text,references,assets)
  if(model.inputLimits?.maxReferences!==undefined&&localReferences.length>model.inputLimits.maxReferences)throw Error('本机引用数量超过当前目录明确给出的参考上限。')
- return {modelId:model.id,prompt:text,...(localReferences.length?{localReferences}:{}),...(model.ratios.length?{ratio:opts.ratio}:{}),...(model.durations.length?{seconds}:{}),...(model.resolutions.length?{resolution:opts.resolution}:{})}
+ const localRoleInputs=verifyRoleSummary(roleInputs)
+ for(const role of inputRoles)if(localRoleInputs.some(s=>s.role===role)){const c=slotCapability(localRoleInputs,role,model.inputLimits,localReferences.length);if(c.state==='blocked')throw Error(c.text+'，请调整本机角色组合后核对。')}
+ return {modelId:model.id,prompt:text,...(localReferences.length?{localReferences}:{}),...(localRoleInputs.length?{localRoleInputs}:{}),...(model.ratios.length?{ratio:opts.ratio}:{}),...(model.durations.length?{seconds}:{}),...(model.resolutions.length?{resolution:opts.resolution}:{})}
 }
 function number(n:number){return Number(n.toPrecision(10)).toLocaleString('en-US',{maximumSignificantDigits:10,useGrouping:false})}
 export function modelPrice(model:WebModel):string|undefined{
