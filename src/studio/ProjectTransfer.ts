@@ -32,6 +32,11 @@ function typedMedia(v:unknown,kind:1|2){
  if(!mime||header!=='data:'+mime+';base64')return fail('仅支持内容与格式一致的 PNG/JPEG/WebP 图片、MP4 视频')
  return v
 }
+/** Check the specific archive format without accessing the network. */
+export function portableProjectWorkIssue(w:Work):string|undefined {
+ try{plain(w.prompt,maxStagePrompt);w.kind===3?plain(w.source,2*1024*1024):typedMedia(w.source,w.kind);return undefined}
+ catch(e){return e instanceof Error?e.message:'不可携带素材'}
+}
 const secretField=/^(?:__proto__|prototype|constructor|on[A-Z].*|api[_-]?key|access[_-]?token|refresh[_-]?token|token|session|cookie|password|secret|authorization|credentials?|headers|taskId|remoteId|providerJobId|batchQueue|command|script|html|srcdoc|styleSheet)$/i
 function document(v:unknown,remap?:Map<string,string>,refs?:Set<string>){
  const root=dict(v);let nodes=0
@@ -94,9 +99,21 @@ export function exportProjectArchive(ws:Workspace,projectId:string):string{
  const project=ws.projects.find(p=>p.id===projectId);if(!project)return fail('项目不存在')
  const ids=new Set(project.stages.flatMap(s=>s.workIds))
  if(project.document)document(project.document,undefined,ids)
- const works=ws.works.filter(w=>ids.has(w.id)||w.link?.projectId===projectId)
+ const records=ws.works.filter(w=>ids.has(w.id)||w.link?.projectId===projectId)
+ const seen=new Set<string>(),used=new Set([...ws.projects.map(p=>p.id),...ws.works.map(w=>w.id)]),relocate=new Map<string,string>()
+ for(const w of records){
+  if(seen.has(w.id))return fail('素材库存在重复标识，未导出')
+  seen.add(w.id)
+  // Cross-project reuse is a reference while local. In the portable backup only the chosen
+  // creative payload is copied. Neither source-project ID nor source-work ID travels with it.
+  if(w.link?.projectId!==projectId)relocate.set(w.id,newId(used))
+ }
+ if([...ids].some(id=>!seen.has(id)))return fail('有步骤引用了缺失作品，请修复引用后再导出或重新选择完整备份')
+ for(const w of records)if(!relocate.has(w.id))relocate.set(w.id,w.id)
+ const projected={id:project.id,type:project.type,title:project.title,createdAt:project.createdAt,updatedAt:project.updatedAt,stages:project.stages.map(s=>({...s,workIds:s.workIds.map(id=>relocate.get(id)!)})),...(project.document?{document:document(project.document,relocate)}:{})}
+ const works=records.map(({id,kind,prompt,source,createdAt,link})=>({id:relocate.get(id)!,kind,prompt,source,createdAt,...(link?.projectId===projectId?{link}:{})}))
  const excludedJobs=(ws.batchQueue||[]).filter(t=>t.target?.projectId===projectId).length+(ws.task?.link?.projectId===projectId?1:0)
- const raw=JSON.stringify(decode({format,version:1,project,works,excludedJobs}));if(raw.length>archiveByteLimit||bytes(raw)>archiveByteLimit)return fail('工程包超过 24 MiB，请精简后再导出')
+ const raw=JSON.stringify(decode({format,version:1,project:projected,works,excludedJobs}));if(raw.length>archiveByteLimit||bytes(raw)>archiveByteLimit)return fail('工程包超过 24 MiB，请精简后再导出')
  return raw
 }
 export const hasProjectConflict=(ws:Workspace,a:ProjectArchive)=>ws.projects.some(p=>p.id===a.project.id||p.title===a.project.title)

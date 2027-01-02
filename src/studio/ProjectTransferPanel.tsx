@@ -37,7 +37,7 @@ export function ProjectTransferPanel({workspace,activeProjectId,disabled,onCommi
       const raw=exportProjectArchive(workspace,selected),name=(workspace.projects.find(p=>p.id===selected)?.title||'工程').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,76)
       await downloadEditorFile(new Blob([raw],{type:'application/json'}),'Studio-'+name+'.studio.json')
       report('已发起文件导出，请在保存位置核对工程包。')
-    })}>导出 .studio.json</button><p>仅包含选中的本地工程；不含账号、支付信息、任务队列或运行日志。含外链或未嵌入的作品会提示处理，不会悄悄跳过。</p>
+    })}>导出 .studio.json</button><p>仅含选中工程的当前内容及关联作品。跨工程共享素材只携带作品内容，不含原工程关联及其他文稿；本机检查点历史、账号、支付信息、任务队列或运行日志均不打包。含外链或未嵌入的作品会提示处理，不会悄悄跳过。</p>
    </fieldset>
    <fieldset disabled={frozen}><legend>导入工程</legend><label>选择本地工程包（最大 24 MiB）<input type="file" accept=".json,application/json" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';void choose(f)}} /></label>
     {preview&&<div className="project-transfer-preview" aria-label="导入预检"><strong>{preview.data.project.title}</strong><span>{preview.name} · {(preview.size/1024).toFixed(1)} KiB · 格式 v1</span><p>{preview.data.project.stages.length} 个步骤 · {preview.data.works.length} 项关联作品 · {preview.data.excludedJobs} 项队列/远端任务记录未打包</p>
