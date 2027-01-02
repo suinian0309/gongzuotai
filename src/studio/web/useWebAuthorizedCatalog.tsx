@@ -56,5 +56,5 @@ export function useWebAuthorizedCatalog(active:boolean){
  {snapshot&&<output aria-label="本站售价快照"><strong>{snapshot.amount} {snapshot.currency} / 条</strong> · {snapshot.seconds} 秒 · {snapshot.resolution}<small>采样时间 {snapshot.quotedAt}；不是锁价、下单或扣费。</small></output>}
  {!data.groups?.mediaQuote&&<small>当前会话只有规格读取权限，没有报价权限。</small>}
  </section>:null
- return {controls,rows,selectRow,quotePanel,selectedId:data.groupId&&choice?rowId(data.groupId,choice):'',version:data.groups,invalidate}
+ return {controls,rows,selectRow,quotePanel,selectedId:data.groupId&&choice?rowId(data.groupId,choice):'',version:data.groups,invalidate,preflightContext:{environment:data.env,groups:data.groups,groupId:data.groupId,modelId:choice,models:data.models,spec:s,seconds,quote:snapshot}}
 }

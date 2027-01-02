@@ -4,6 +4,7 @@ import {buildWebOrderDraft,estimateModelPrice,filterWebModels,groupWebModels,ini
 export type {WebModel,WebOrderDraft,WebCreatorDeskProps,WebCreatorRoute,WebLocalReference,WebReferenceAsset} from './webCreatorModel'
 import {useWebAuthorizedCatalog} from './useWebAuthorizedCatalog'
 import WebPromptToolbar from './WebPromptToolbar'
+import {WebMediaPreflight} from './WebMediaPreflight'
 import type {WebLocalReference} from './webPromptTools'
 export {createDemoWebCatalog} from './webCreatorModel'
 import './webCreatorDesk.css'
@@ -63,7 +64,7 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
  let draftError=''
  try{buildWebOrderDraft(chosen,prompt,opts,references,assets)}catch(e){draftError=e instanceof Error?e.message:'草稿无效'}
  if(pendingPrefill)draftError='请先选择保留或替换外部草稿'
- const review=()=>{try{if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts,references,assets));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
+ const review=()=>{try{if(authorizedCatalog)throw Error('正式创建仍未开放；本机核对不授权提交。');if(pendingPrefill)throw Error('请先解决外部草稿冲突');onReview(buildWebOrderDraft(chosen,prompt,opts,references,assets));setNotice('草稿已交付下一步确认，本站未发出生成请求。')}catch(e){setNotice(e instanceof Error?e.message:'草稿未进入确认')}}
  const patchOpt=(k:keyof CreatorOptions,v:string)=>{setOptions(old=>({...old,[k]:v}));setNotice('')}
  const demoCount=models.filter(m=>m.evidence==='demo').length
  return <section className="kc-wc" aria-label="Web 创作工作台">
@@ -102,7 +103,8 @@ export default function WebCreatorDesk({mode,catalog,authorizedCatalog=false,onR
        {chosen.resolutions.length>0&&<label>分辨率<select aria-label="分辨率" value={chosen.resolutions.includes(opts.resolution)?opts.resolution:''} onChange={e=>patchOpt('resolution',e.target.value)}><option value="">请选择</option>{chosen.resolutions.map(r=><option key={r}>{r}</option>)}</select></label>}
        {!chosen.ratios.length&&!chosen.durations.length&&!chosen.resolutions.length&&<p className="kc-wc-empty-note">目录未暴露可选输出参数；不会猜测或提交空规格。</p>}
       </div>:<p className="kc-wc-empty-note">选择模型后展示真实可选参数。</p>}
-      <footer className="kc-wc-footer"><div><small>参考金额 · 最终以确认页为准</small><strong>{authorizedCatalog?'仅支持只读报价':estimate??'报价待确认'}</strong>{chosen&&<small>{chosen.evidence==='demo'?'本机演示，不产生真实费用':modelPrice(chosen)||'当前目录未提供可核实价格'}</small>}</div><button type="button" className="kc-wc-primary" disabled={!!draftError} onClick={review}>进入生成确认 <ArrowRight size={18}/></button></footer>
+      {authorizedCatalog&&<WebMediaPreflight context={site.preflightContext} prompt={prompt} referenceCount={references.length} pendingPrefill={!!pendingPrefill} onOpenTasks={()=>onNavigate('tasks')}/>}
+      <footer className="kc-wc-footer"><div><small>参考金额 · 最终以确认页为准</small><strong>{authorizedCatalog?'仅支持只读报价':estimate??'报价待确认'}</strong>{chosen&&<small>{chosen.evidence==='demo'?'本机演示，不产生真实费用':modelPrice(chosen)||'当前目录未提供可核实价格'}</small>}</div><button type="button" className="kc-wc-primary" disabled={authorizedCatalog||!!draftError} onClick={review}>进入生成确认 <ArrowRight size={18}/></button></footer>
       {draftError&&<p className="kc-wc-empty-note">{authorizedCatalog?'当前没有生成授权。本页不发送提示词、不开单或扣费。':draftError}</p>}{notice&&<p role="status" className="kc-wc-note">{notice}</p>}
      </section>
      <aside className="kc-wc-steps"><div className="kc-wc-guide"><div className="kc-wc-guide-mark"><SquaresFour size={24}/></div><h3>从想法到交付</h3><p>每次创作都先经过明确确认，再查看自己的任务和素材。</p><ol>
