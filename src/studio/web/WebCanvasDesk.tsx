@@ -1,0 +1,147 @@
+import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from 'react'
+import {ReactFlow,Background,Controls,Handle,Position,MarkerType,MiniMap,NodeResizer,ViewportPortal,applyNodeChanges,applyEdgeChanges,type Node,type NodeProps,type Edge,type Connection,type NodeChange,type EdgeChange,type OnNodeDrag} from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import {importMaterial,fitEditorMaterial} from '../materials'
+import {downloadEditorFile} from '../editors/downloadEditorFile'
+import {blankCanvas,canvasId,canvasNodeLimit,canvasByteLimit,canvasVersionLimit,canConnect,parseCanvas,serializeCanvas,saveCanvasVersion,readCanvasVersions,deleteCanvasVersion,type CanvasDraft,type CanvasDraftNode,type CanvasVersion,type CanvasViewport} from './WebCanvasModel'
+import {fitNodeSize} from './vendor/infinite-canvas/canvas-node-size'
+import {computeNodeAlignment,type AlignmentGuide} from './vendor/infinite-canvas/alignment-guides'
+import {canvasLicenses} from './vendor/CanvasLicenses'
+import './WebCanvasDesk.css'
+
+type Info={kind:'text'|'image';title:string;text:string;image?:string}
+type DraftNode=Node<Info,'studioDraft'>
+type Props={onUsePrompt?:(text:string)=>void}
+const CanvasEditing=createContext<{update:(id:string,patch:Partial<Info>)=>void;disabled:boolean;usePrompt?:Props['onUsePrompt']}>({update:()=>{},disabled:false})
+function CanvasCard({id,data,selected}:NodeProps<DraftNode>){
+ const actions=useContext(CanvasEditing)
+ return <div className="ks-canvas-node">
+  <NodeResizer color="#547cb7" isVisible={selected&&!actions.disabled} minWidth={160} minHeight={120} maxWidth={900} maxHeight={900}/>
+  <Handle type="target" position={Position.Left} aria-label="连接输入"/>
+  <header className="ks-canvas-node-handle"><b>{data.kind==='image'?'图像素材':'文字节点'}</b><small>草稿</small></header>
+  <input className="nodrag" value={data.title} maxLength={120} aria-label="节点标题" onChange={e=>actions.update(id,{title:e.target.value})} disabled={actions.disabled}/>
+  {data.kind==='image'&&data.image&&<img className="nodrag" src={data.image} alt={data.title||'本机图像'} draggable={false}/>}
+  <textarea className="nodrag nowheel" value={data.text} maxLength={32768} aria-label={data.kind==='image'?'素材说明':'节点文稿'} placeholder={data.kind==='image'?'描述素材…':'输入你的创意、脚本或提示词…'} onChange={e=>actions.update(id,{text:e.target.value})} disabled={actions.disabled}/>
+  {actions.usePrompt&&data.kind==='text'&&<button type="button" className="nodrag" disabled={actions.disabled||!data.text.trim()} onClick={()=>actions.usePrompt?.(data.text)}>带入创作</button>}
+  <Handle type="source" position={Position.Right} aria-label="连接输出"/>
+ </div>
+}
+const nodeTypes={studioDraft:CanvasCard}
+const rfNode=(n:CanvasDraftNode):DraftNode=>({id:n.id,type:'studioDraft',position:n.position,width:n.width,height:n.height,dragHandle:'.ks-canvas-node-handle',data:{kind:n.kind,title:n.title,text:n.text,...(n.image?{image:n.image}:{})}})
+const rfEdge=(e:{id:string;source:string;target:string}):Edge=>({...e,markerEnd:{type:MarkerType.ArrowClosed},style:{stroke:'#7892ac',strokeWidth:2}})
+const widthOf=(n:DraftNode)=>n.width??n.measured?.width??270
+const heightOf=(n:DraftNode)=>n.height??n.measured?.height??210
+function unpack(n:DraftNode):CanvasDraftNode{return {id:n.id,kind:n.data.kind,title:n.data.title,text:n.data.text,position:n.position,width:Math.max(160,Math.min(900,widthOf(n))),height:Math.max(120,Math.min(900,heightOf(n))),...(n.data.image?{image:n.data.image}:{})}}
+function EdgeGuide({g}:{g:AlignmentGuide}){
+ const style=g.axis==='x'?{left:g.position,top:g.start,height:g.end-g.start,width:1}:{top:g.position,left:g.start,width:g.end-g.start,height:1}
+ return <div className="ks-canvas-guide" style={style}/>
+}
+export function WebCanvasDesk({onUsePrompt}:Props){
+ const [title,setTitle]=useState('未命名画布'),[nodes,setNodes]=useState<DraftNode[]>([]),[edges,setEdges]=useState<Edge[]>([])
+ const [viewport,setViewport]=useState<CanvasViewport>({x:0,y:0,zoom:1}),[mount,setMount]=useState(0),[dirty,setDirty]=useState(false)
+ const [versions,setVersions]=useState<CanvasVersion[]>([]),[ready,setReady]=useState(false),[storageReady,setStorageReady]=useState(false)
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(false),[pending,setPending]=useState<{name:string;doc:CanvasDraft}|null>(null)
+ const [from,setFrom]=useState(''),[to,setTo]=useState(''),[guides,setGuides]=useState<AlignmentGuide[]>([])
+ const lock=useRef(false),drag=useRef<Map<string,{x:number;y:number}>|null>(null),imageInput=useRef<HTMLInputElement>(null)
+ const current=useMemo<CanvasDraft>(()=>({format:'kejicode.canvas',version:1,title,nodes:nodes.map(unpack),edges:edges.map(({id,source,target})=>({id,source,target})),viewport}),[title,nodes,edges,viewport])
+ const disabled=busy||!ready
+ function report(msg:string,bad=false){setNotice(msg);setError(bad)}
+ function restore(doc:CanvasDraft,isDirty=false){
+  setTitle(doc.title);setNodes(doc.nodes.map(rfNode));setEdges(doc.edges.map(rfEdge));setViewport(doc.viewport);setFrom('');setTo('');setGuides([]);drag.current=null;setMount(k=>k+1);setDirty(isDirty)
+ }
+ useEffect(()=>{let mounted=true
+  readCanvasVersions().then(list=>{if(mounted){setVersions(list);setStorageReady(true);if(list[0]){restore(list[0].document);report('已打开最近保存的本机版本')}}}).catch(()=>{if(mounted)report('浏览器本机存储不可用；仍可创作并导出画布包。',true)}).finally(()=>{if(mounted)setReady(true)})
+  return ()=>{mounted=false}
+ },[])
+ async function run(fn:()=>Promise<void>){if(lock.current||!ready)return;lock.current=true;setBusy(true);try{await fn()}catch(e){report(e instanceof Error?e.message:'操作失败',true)}finally{lock.current=false;setBusy(false)}}
+ const update=useCallback((id:string,patch:Partial<Info>)=>{setNodes(old=>old.map(n=>n.id===id?{...n,data:{...n.data,...patch}}:n));setDirty(true)},[])
+ const editing=useMemo(()=>({update,disabled,usePrompt:onUsePrompt}),[update,disabled,onUsePrompt])
+ const onNodesChange=useCallback((changes:NodeChange<DraftNode>[])=>{
+  setNodes(old=>applyNodeChanges(changes,old))
+  const removed=changes.flatMap(c=>c.type==='remove'?[c.id]:[])
+  if(removed.length)setEdges(old=>old.filter(e=>!removed.includes(e.source)&&!removed.includes(e.target)))
+  if(changes.some(c=>c.type==='position'||c.type==='remove'||c.type==='dimensions'&&c.resizing))setDirty(true)
+ },[])
+ const onEdgesChange=useCallback((changes:EdgeChange<Edge>[])=>{setEdges(old=>applyEdgeChanges(changes,old));if(changes.some(c=>c.type==='remove'))setDirty(true)},[])
+ function create(kind:Info['kind'],image?:string,name?:string,width=280,height=220){
+  if(nodes.length>=canvasNodeLimit)throw Error('画布最多 80 个节点')
+  const idx=nodes.length,id=canvasId(),n:CanvasDraftNode={id,kind,title:name||(kind==='text'?'新文字节点':'本机图像'),text:'',position:{x:48+(idx%3)*340,y:48+Math.floor(idx/3)*300},width,height,...(image?{image}:{})}
+  serializeCanvas({...current,nodes:[...current.nodes,n]})
+  setNodes(old=>[...old.map(item=>({...item,selected:false})),{...rfNode(n),selected:true}]);setDirty(true)
+ }
+ async function addImage(file?:File){
+  if(!file)return
+  await run(async()=>{
+   const material=await importMaterial(file),data=await fitEditorMaterial(material.source)
+   if(!data)throw Error('本地图像无法压缩到画布可用大小')
+   const img=new Image();img.src=data;await img.decode()
+   const size=fitNodeSize(img.naturalWidth,img.naturalHeight,360,220)
+   create('image',data,material.prompt,Math.max(230,size.width+24),Math.max(250,size.height+124))
+   report('已添加本机图像副本，未上传或调用模型。')
+  })
+ }
+ const connect=(link:Connection|{source:string;target:string})=>{
+  if(disabled)return
+  if(!link.source||!link.target||!canConnect(current,link.source,link.target)){report('请选择不同的有效节点；连接不能重复或超过上限。',true);return}
+  setEdges(old=>old.some(e=>e.source===link.source&&e.target===link.target)?old:[...old,rfEdge({id:canvasId(),source:link.source!,target:link.target!})]);setDirty(true);report('已建立工作流草稿连接，不会自动执行。')
+ }
+ const startDrag:OnNodeDrag<DraftNode>=(_e,node,moving)=>{drag.current=new Map([node,...moving].map(n=>[n.id,{...n.position}]))}
+ function alignment(node:DraftNode,all:DraftNode[],ev:MouseEvent|TouchEvent){
+  const initial=drag.current,start=initial?.get(node.id)
+  if(!initial||!start)return null
+  return computeNodeAlignment(all.map(n=>({id:n.id,position:n.position,width:widthOf(n),height:heightOf(n)})),initial,node.position.x-start.x,node.position.y-start.y,viewport.zoom,ev.altKey)
+ }
+ const movingDrag:OnNodeDrag<DraftNode>=(ev,node)=>{const result=alignment(node,nodes,ev);if(result)setGuides(result.guides)}
+ const stopDrag:OnNodeDrag<DraftNode>=(ev,node)=>{
+  const initial=drag.current,result=alignment(node,nodes,ev)
+  if(initial&&result)setNodes(all=>all.map(n=>{const p=initial.get(n.id);return p?{...n,position:{x:p.x+result.dx,y:p.y+result.dy}}:n}))
+  drag.current=null;setGuides([]);setDirty(true)
+ }
+ async function verifyCanvasPictures(doc:CanvasDraft){
+  // Explicitly decode only the validated, embedded rasters. No URL or network access.
+  for(const n of doc.nodes)if(n.image){const img=new Image();img.src=n.image;try{await img.decode()}catch{throw Error('画布包包含无法解码的本机图像')};if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth>1280||img.naturalHeight>1280)throw Error('画布包图像尺寸超过 1280 像素，请先处理图片')}
+ }
+ function removeSelection(){
+  const nodeIds=new Set(nodes.filter(n=>n.selected).map(n=>n.id)),edgeIds=new Set(edges.filter(e=>e.selected).map(e=>e.id))
+  if(!nodeIds.size&&!edgeIds.size)return
+  if(!window.confirm('只移除画布中选中的节点或连线？已保存本机版本不受影响。'))return
+  setNodes(old=>old.filter(n=>!nodeIds.has(n.id)));setEdges(old=>old.filter(e=>!edgeIds.has(e.id)&&!nodeIds.has(e.source)&&!nodeIds.has(e.target)));setDirty(true)
+ }
+ async function importFile(file?:File){
+  if(!file)return
+  await run(async()=>{setPending(null);if(!file.size||file.size>canvasByteLimit)throw Error('请选择 8 MiB 以内的画布 JSON');const doc=parseCanvas(await file.text());await verifyCanvasPictures(doc);setPending({name:file.name,doc});report('画布包预检通过，尚未替换当前草稿。')})
+ }
+ const selected=nodes.some(n=>!!n.selected)||edges.some(e=>!!e.selected)
+ return <section className="ks-web-canvas" aria-label="Web 无限画布">
+  <header className="ks-web-canvas-top"><div><small>本机工作流草稿 · 开源画布引擎</small><h2>无限画布</h2><p>组织文稿和本机图像、拖动与缩放节点、连接创作步骤。连接仅表达计划，不会调用模型或扣费。</p></div><label>画布名称<input aria-label="画布名称" maxLength={120} value={title} onChange={e=>{setTitle(e.target.value);setDirty(true)}} disabled={disabled}/></label></header>
+  <div className="ks-canvas-actions">
+   <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>{try{create('text');report('已添加文字节点')}catch(e){report(String(e),true)}}}>＋ 文字节点</button>
+   <button type="button" disabled={disabled||nodes.length>=canvasNodeLimit} onClick={()=>imageInput.current?.click()}>＋ 本机图像</button><input ref={imageInput} type="file" aria-label="选择本机画布图片" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';void addImage(f)}}/>
+   <button type="button" disabled={disabled||!selected} onClick={removeSelection}>移除选中</button>
+   <button type="button" disabled={disabled} onClick={()=>{if(!dirty||window.confirm('清空未保存草稿？已保存版本保留。')){restore(blankCanvas());report('新画布已打开')}}}>新画布</button>
+   <button type="button" disabled={disabled||!storageReady} onClick={()=>void run(async()=>{const saved=await saveCanvasVersion(current);setVersions(old=>[saved,...old]);setDirty(false);report('已保存新的本机版本。旧版本仍保留。')})}>保存本机版本</button>
+   <button type="button" disabled={disabled} onClick={()=>void run(async()=>{const raw=serializeCanvas(current);await downloadEditorFile(new Blob([raw],{type:'application/json'}),'Studio-canvas.json');report('已发起明文画布包导出，请核对保存位置。')})}>导出画布</button>
+   <label className="ks-canvas-file">导入画布<input type="file" aria-label="选择画布包" accept=".json,application/json" disabled={disabled} onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';void importFile(f)}}/></label>
+  </div>
+  {pending&&<div className="ks-canvas-version-row" role="status"><span>{pending.name} · {pending.doc.title} · {pending.doc.nodes.length} 节点 / {pending.doc.edges.length} 连接</span><button type="button" disabled={disabled} onClick={()=>{if(!dirty||window.confirm('替换未保存的当前草稿？本机历史版本仍保留。')){restore(pending.doc,true);setPending(null);report('已导入画布草稿，未调用模型。')}}}>确认导入画布</button><button type="button" onClick={()=>setPending(null)}>取消</button></div>}
+  <div className="ks-canvas-connect" aria-label="键盘连接工具">
+   <small>可拖动节点连接点，或使用下方选择建立连接：</small>
+   <label>从<select aria-label="起点节点" value={from} onChange={e=>setFrom(e.target.value)} disabled={disabled}><option value="">选择起点</option>{nodes.map(n=><option value={n.id} key={n.id}>{n.data.title||'未命名节点'}</option>)}</select></label>
+   <label>到<select aria-label="终点节点" value={to} onChange={e=>setTo(e.target.value)} disabled={disabled}><option value="">选择终点</option>{nodes.map(n=><option value={n.id} key={n.id}>{n.data.title||'未命名节点'}</option>)}</select></label>
+   <button type="button" disabled={disabled||!from||!to} onClick={()=>connect({source:from,target:to})}>连接节点</button>
+   <span>{nodes.length} 个节点 · {edges.length} 条连接 · {Math.round(viewport.zoom*100)}% · {dirty?'未保存':'无未保存编辑'}</span>
+  </div>
+  <div className="ks-canvas-viewport">
+   <CanvasEditing.Provider value={editing}><ReactFlow<DraftNode,Edge> key={mount} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect}
+    onNodeDragStart={startDrag} onNodeDrag={movingDrag} onNodeDragStop={stopDrag} defaultViewport={viewport} minZoom={.15} maxZoom={3} nodesDraggable={!disabled} nodesConnectable={!disabled} deleteKeyCode={null}
+    onMoveEnd={(_event,v)=>{setViewport(v);if(_event)setDirty(true)}} proOptions={{hideAttribution:false}}>
+    <Background gap={24} color="#dce3eb"/><Controls showInteractive={false}/><MiniMap pannable zoomable nodeColor={n=>n.type==='studioDraft'?'#6d87a0':'#dfe5eb'}/>
+    <ViewportPortal>{guides.map((g,i)=><EdgeGuide key={i} g={g}/>)}</ViewportPortal>
+   </ReactFlow></CanvasEditing.Provider>
+   {!nodes.length&&<div className="ks-canvas-empty">添加文字或图像节点，开始编排你的创作流程。</div>}
+  </div>
+  {notice&&<p role={error?'alert':'status'} className={error?'ks-canvas-error':'ks-canvas-status'}>{notice}</p>}
+  <section className="ks-canvas-versions"><h3>本机版本 {versions.length}/{canvasVersionLimit}</h3><p>只保存在当前浏览器配置中，不是云同步。导出包含明文文字与本机图像副本，不包含账号配置。分享前请自行核对内容。按 Alt 可暂时取消节点吸附。</p>{versions.map(v=><div key={v.id} className="ks-canvas-version-row"><span>{v.document.title} · {v.document.nodes.length} 节点 · {new Date(v.savedAt).toLocaleString()}</span><button type="button" disabled={disabled} onClick={()=>{if(!dirty||window.confirm('打开该版本并替换未保存的草稿？')){restore(v.document);report('已恢复本机保存版本')}}}>打开版本</button><button type="button" disabled={disabled} onClick={()=>{if(window.confirm('删除该本机保存版本？当前画布不会被删除。'))void run(async()=>{await deleteCanvasVersion(v.id);setVersions(old=>old.filter(x=>x.id!==v.id));report('已删除指定历史版本')})}}>删除版本</button></div>)}</section>
+  <details className="ks-canvas-licenses"><summary>开源许可与来源</summary><p>画布引擎 React Flow、吸附与尺寸工具来自 basketikun/infinite-canvas；保留原作者版权与许可证。其他插件、生成模块、供应商接口和原站素材未集成。</p><pre>{canvasLicenses}</pre></details>
+ </section>
+}
